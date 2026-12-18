@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'">
+<title>Campaign preview · LinkDrop</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f6f5f0;color:#202521;font:15px/1.5 system-ui,sans-serif}
+main{width:min(1050px,92%);margin:auto;padding-bottom:50px}
+header,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{padding:22px 0;border-bottom:1px solid #dadbd2}
+strong{font-size:21px;letter-spacing:-1px}
+small,.step{font-size:12px;font-weight:650;letter-spacing:.06em;color:#526057}
+small{background:#dfeddf;border-radius:30px;padding:6px 14px}
+h1{font-size:clamp(32px,5vw,54px);letter-spacing:-.055em;line-height:1.08;margin:38px 0 12px}
+p{margin:0 0 24px;color:#596158}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:22px}
+section{background:white;border:1px solid #dfdfd7;border-radius:24px;padding:clamp(18px,3vw,32px);min-width:0}
+section+section{background:#152d27;color:white;border:none}
+h2{font-size:23px;letter-spacing:-.04em;margin:0}
+label{display:block;font-size:14px;font-weight:600;margin-top:17px}
+input,textarea,select,button{font:inherit;border:1px solid #d5d9d2;border-radius:10px;padding:11px 13px;background:white;color:#192820}
+input,textarea,select{display:block;width:100%;margin-top:6px;font-weight:400;font-size:16px}
+textarea{resize:vertical}
+button,select{cursor:pointer}
+button:hover{filter:brightness(.93)}
+button{font-weight:650}
+input[type=checkbox]{width:18px;height:18px;vertical-align:middle;display:inline;margin:0 6px 0 0;accent-color:#20634a}
+.run{background:#c1f685;width:100%;border:none;margin-top:14px;padding:14px}
+.step{color:#c1f685;margin:24px 0 8px;text-transform:uppercase}
+.bubble{background:#2b4741;padding:13px 16px;border-radius:16px 16px 16px 3px;width:fit-content;white-space:pre-wrap;overflow-wrap:anywhere}
+.out{background:#e5f2eb;color:#18382e;border-radius:16px 16px 3px 16px;margin-left:auto}
+#result button{display:block;margin:12px 0 0 auto;font-size:14px;max-width:100%;overflow-wrap:anywhere}
+#result{margin-top:24px;border-top:1px solid #416258;padding-top:18px;color:#dfede7;overflow-wrap:anywhere}
+footer{margin:18px 0;color:#596158;font-size:13px}
+@media(max-width:760px){.grid{grid-template-columns:1fr}}
+</style>
+<main>
+<header><strong>LinkDrop</strong><small>Offline demo · No messages sent</small></header>
+<h1>From a comment to a customer</h1>
+<p>Choose an offer, edit the replies and try a comment as a potential customer.</p>
+<form id="studio">
+<div class="grid">
+<section>
+<div class="row"><h2>01 &nbsp; Your campaign</h2><button type="button" id="reset">Reset example</button></div>
+<label>Example campaign<select id="example"><option>Salon · Appointment booking</option><option>Shop · Product catalogue</option><option>Coach · Free guide</option></select></label>
+<label>Business name<input id="brand" required maxlength="60"></label>
+<label>Keywords, separated by commas<input id="keys" placeholder="Leave blank for any comment"></label>
+<label>Public reply<textarea id="reply" rows="2" required></textarea></label>
+<label>Private message<textarea id="message" rows="3" required></textarea></label>
+<label>Destination URL<input id="url" type="url" required pattern="https://.+" title="Use an HTTPS link"></label>
+<label><input id="gate" type="checkbox">Ask for a follow before sharing the link</label>
+</section>
+<section>
+<h2>02 &nbsp; Customer preview</h2>
+<label>Test comment<input id="comment" required maxlength="500"></label>
+<button class="run">Run simulation →</button>
+<div id="result" aria-live="polite"></div>
+</section>
+</div>
+</form>
+<footer>All interactions are simulated. Links stay inside this preview. Changes disappear when you reload or switch examples.</footer>
+</main>
+<script>
+const get = id => document.getElementById(id);
+const examples = [
+  ['Studio Olive','BOOK, PRICE','Check your inbox for our booking page!','Here are our services, prices and available appointments. Pick a time that works for you.','booking','How do I book a haircut?',false],
+  ['Clove Home','SHOP, CATALOGUE','Just sent the collection to your inbox.','Here’s our full ceramics collection, including the mugs in this reel.','collection','Can I shop this collection?',false],
+  ['Pace Club','GUIDE','Look out for a message from us!','Here’s your free four-week running plan. Start with the first session whenever you’re ready.','guide','GUIDE please!',true]
+];
+const result = get('result');
+function add(tag, text, style=''){
+  const el = document.createElement(tag);
+  el.className = style;
+  el.textContent = text;
+  result.append(el);
+  return el;
+}
+function simulate(){
+  result.replaceChildren();
+  const comment = get('comment').value.trim();
+  const keywords = get('keys').value.split(',').map(s=>s.trim().toLowerCase()).filter(Boolean);
+  const match = keywords.find(word=>comment.toLowerCase().includes(word));
+  if (!comment || (get('keys').value.trim() && !keywords.length)){
+    add('div','Enter a comment and check the keyword list.');
+    return;
+  }
+  add('div','Customer comment','step');
+  add('div',comment,'bubble');
+  if(keywords.length && !match){
+    add('div','No match · No reply or DM','step');
+    return;
+  }
+  const brand = get('brand').value.trim();
+  add('div',brand+' · '+(match?'Matched “'+match+'”':'Any comment'),'step');
+  add('div',get('reply').value,'bubble out');
+  add('div','Private conversation','step');
+  function deliver(){
+    add('div',get('message').value,'bubble out');
+    const link = add('button','Test link · '+get('url').value);
+    link.type='button';
+    link.onclick=()=>{
+      link.disabled=true;
+      add('div','Simulated click · Preview complete','step');
+    };
+  }
+  if(!get('gate').checked) return deliver();
+  add('div','Follow '+brand+' to receive your link.','bubble out');
+  const wait = add('button','Simulate still not following');
+  const follow = add('button','Simulate verified follow');
+  wait.type=follow.type='button';
+  wait.onclick=()=>{
+    wait.disabled=true;
+    add('div','Waiting for a follow · Link withheld','step');
+  };
+  follow.onclick=()=>{
+    wait.remove();
+    follow.remove();
+    add('div','Follow confirmed','step');
+    deliver();
+  };
+}
+function loadExample(){
+  const [brand,keys,reply,message,path,comment,gate]=examples[get('example').selectedIndex];
+  for(const [id,value] of Object.entries({brand,keys,reply,message,comment,url:'https://example.com/'+path})) get(id).value=value;
+  get('gate').checked=gate;
+  simulate();
+}
+get('studio').oninput=()=>{result.textContent='Run the simulation to preview your changes.'};
+get('studio').onsubmit=e=>{e.preventDefault();simulate()};
+get('example').onchange=loadExample;
+get('reset').onclick=loadExample;
+loadExample();
+</script>
+</html>
