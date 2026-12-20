@@ -1,4 +1,4 @@
-import {admin,audienceRule,env,ready,signed,graph,match} from '@/lib/pilot';
+import {GraphFailure,admin,audienceRule,env,ready,signed,graph,match} from '@/lib/pilot';
 import {decrypt} from '@/lib/crypto';
 import {captureComment} from '@/app/studio/instagramEvents';
 import {type Data,valid} from '@/app/studio/model';
@@ -87,7 +87,11 @@ export async function POST(req:Request){
      const reply=await graph(token,id+'/replies',{message:plan.reply});
      if(reply.id)status='Both replies accepted';
     }
-   }catch{/* Never retry uncertain sends or expose credentials. */}
+   }catch(error){
+    // Only store numeric provider diagnostics, never response bodies or tokens.
+    if(error instanceof GraphFailure)status+=' · '+error.message;
+    else if(error instanceof Error&&error.name==='TimeoutError')status+=' · timeout';
+   }
    await log(status);
    // Merge the result into the latest inbox without overwriting concurrent comments.
    if(status!=='Delivery unconfirmed')for(let retry=0;retry<4;retry++){

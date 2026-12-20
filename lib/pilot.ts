@@ -20,11 +20,20 @@ export function signed(body:Buffer,header:string,secret:string){
  return /^sha256=[a-f0-9]{64}$/.test(header)&&timingSafeEqual(Buffer.from(expected),Buffer.from(header));
 }
 export const callback=()=>env.NEXT_PUBLIC_SITE_URL+'/dashboard/instagram/callback';
+export class GraphFailure extends Error {
+ constructor(status:number,error?:{code?:unknown;error_subcode?:unknown}){
+  const codes=[error?.code,error?.error_subcode].filter(n=>Number.isSafeInteger(n)).join('/');
+  super('Meta HTTP '+status+(codes?' · code '+codes:''));
+ }
+}
 export async function graph(token:string,path:string,body?:object){
  const res=await fetch('https://graph.facebook.com/'+env.META_GRAPH_VERSION+'/'+path,{
  method:body?'POST':'GET',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
  body:body?JSON.stringify(body):undefined,cache:'no-store',redirect:'error',signal:AbortSignal.timeout(8000)});
- if(!res.ok)throw Error('Provider rejected request');
+ if(!res.ok){
+  const payload=await res.json().catch(()=>null);
+  throw new GraphFailure(res.status,payload?.error);
+ }
  return res.json();
 }
 export type Connection={instagram_id:string;tester_id:string;media_id:string;armed_at:string;expires_at:string;rule_id:string;revision:number};

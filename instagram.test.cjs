@@ -135,7 +135,7 @@ test('webhook handles multiple commenters, retries and private reply rejection i
  }
  const mocks={
   '@/lib/pilot':{...pilot,ready:()=>true,signed:()=>true,admin:()=>({from}),env:{INSTAGRAM_PILOT_SEND:'true'},
-   graph:async(_,path,body)=>{calls.push([path,body.recipient?.comment_id]);if(body.recipient?.comment_id==='4')throw Error('rejected');return {message_id:'accepted',id:'reply'}}},
+   graph:async(_,path,body)=>{calls.push([path,body.recipient?.comment_id]);if(body.recipient?.comment_id==='4')throw new pilot.GraphFailure(403,{code:10,error_subcode:123,message:'secret'});return {message_id:'accepted',id:'reply'}}},
   '@/lib/crypto':{decrypt:()=>''},'@/app/studio/model':model,'@/app/studio/instagramEvents':load('app/studio/instagramEvents.ts')
  };
  const route={};
@@ -146,7 +146,7 @@ test('webhook handles multiple commenters, retries and private reply rejection i
  assert.equal((await post()).status,200);
  assert.equal((await post()).status,200);
  assert.deepEqual(calls.map(([path,id])=>id||path),['1','1/replies','3','3/replies','4']);
- assert.equal(receipts.get('4').status,'Delivery unconfirmed');
+ assert.equal(receipts.get('4').status,'Delivery unconfirmed · Meta HTTP 403 · code 10/123');
  assert.equal(receipts.size,3);
  assert.ok(connection.armed_at);
 });
