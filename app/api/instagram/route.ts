@@ -89,7 +89,10 @@ export async function POST(req:Request){
     }
    }catch(error){
     // Only store numeric provider diagnostics, never response bodies or tokens.
-    if(error instanceof GraphFailure)status+=' · '+error.message;
+    if(error instanceof GraphFailure){
+     if(error.denied)status=status==='Delivery unconfirmed'?'Private reply denied':'Private reply accepted · public reply denied';
+     status+=' · '+error.message;
+    }
     else if(error instanceof Error&&error.name==='TimeoutError')status+=' · timeout';
    }
    await log(status);

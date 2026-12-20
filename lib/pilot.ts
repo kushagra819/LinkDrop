@@ -21,9 +21,20 @@ export function signed(body:Buffer,header:string,secret:string){
 }
 export const callback=()=>env.NEXT_PUBLIC_SITE_URL+'/dashboard/instagram/callback';
 export class GraphFailure extends Error {
- constructor(status:number,error?:{code?:unknown;error_subcode?:unknown}){
+ readonly denied:boolean;
+ constructor(status:number,error?:{code?:unknown;error_subcode?:unknown;message?:unknown}){
+  const denied=status===403&&error?.code===200;
+  const text=typeof error?.message==='string'?error.message:'';
+  // Map provider wording to fixed labels. Never store original error text.
+  const reason=!denied?'':/advanced access/i.test(text)&&/role on (the )?app/i.test(text)?'Recipient needs an app role or the app needs Advanced Access':
+   /development mode|app role|role on (the )?app/i.test(text)?'Check app mode and recipient role':
+   /advanced access/i.test(text)?'Advanced Access required':
+   /allow access to messages|connected tools|message access/i.test(text)?'Check Instagram connected tools message access':
+   /instagram(_business)?_manage_messages/i.test(text)?'Check Instagram messaging permission':
+   /instagram(_business)?_manage_comments/i.test(text)?'Check Instagram comment permission':'Permission denied';
   const codes=[error?.code,error?.error_subcode].filter(n=>Number.isSafeInteger(n)).join('/');
-  super('Meta HTTP '+status+(codes?' · code '+codes:''));
+  super('Meta HTTP '+status+(codes?' · code '+codes:'')+(reason?' · '+reason:''));
+  this.denied=denied;
  }
 }
 export async function graph(token:string,path:string,body?:object){

@@ -150,3 +150,13 @@ test('webhook handles multiple commenters, retries and private reply rejection i
  assert.equal(receipts.size,3);
  assert.ok(connection.armed_at);
 });
+
+test('Meta denial distinguishes role restrictions without storing private provider text',()=>{
+ const {GraphFailure}=load('lib/pilot.ts');
+ const denied=new GraphFailure(403,{code:200,message:'App does not have Advanced Access to instagram_manage_messages permission, and recipient user does not have role on app. PRIVATE'});
+ assert.equal(denied.denied,true);
+ assert.match(denied.message,/Recipient needs an app role/);
+ assert.doesNotMatch(denied.message,/PRIVATE/);
+ assert.match(new GraphFailure(403,{code:200,message:'unknown'}).message,/Permission denied/);
+ assert.equal(new GraphFailure(500,{code:200}).denied,false);
+});
