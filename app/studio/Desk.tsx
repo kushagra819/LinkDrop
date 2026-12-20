@@ -44,7 +44,7 @@ export function Inbox({data,save,person,focus}:{data:Data;save:Save;person:(p:Pe
  <button onClick={()=>act('close')}>{t.closed?'Reopen':pending?'Close & stop':'Close'}</button></div></header>
  <div className="history" ref={node=>{if(node)node.scrollTop=node.scrollHeight}}>
  {!t.messages.length&&<p>Record a rule test in Automations to start a flow, or write a local message below.</p>}
- {t.messages.map((m,i)=><div key={i} className={'bubble '+m.side}><small>{m.side==='in'?'Customer':m.side==='note'?'Internal note':'Business'} · {stamp(m.time)}</small>{m.text}</div>)}</div>
+ {t.messages.map((m,i)=><div key={i} className={'bubble '+m.side}><small>{m.instagram?'Instagram comment · '+m.instagram.status:m.side==='in'?'Customer':m.side==='note'?'Internal note':'Business'} · {stamp(m.time)}</small>{m.text}</div>)}</div>
  {pending&&<div className="waiting"><b>{pending.due?'Delay until '+stamp(pending.due):'Awaiting '+pending.steps[pending.index].kind.toLowerCase()+' reply'}</b>
  {pending.due&&<button onClick={()=>act('resume',true)}>Advance test clock <ArrowRight/></button>}
  <button onClick={()=>act('stop')}>Stop flow</button></div>}

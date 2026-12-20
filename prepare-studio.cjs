@@ -19,7 +19,7 @@ for(const f of files){
  if(f==='app/dashboard/page.tsx')s=s.replace(/^import Link .*\n/,'').replace(/\{process.env.INSTAGRAM_PILOT_ENABLED.*?<\/Link>\}/,'');
  if(f==='package.json')s=s.replace(' instagram.test.cjs','');
  if(f==='isolation.test.cjs')s=s.replace(/^.*await denied\('select \* from instagram_(connections|receipts).*\n/gm,'');
- if(f==='pilot-smoke.cjs')s=s.replace(",INSTAGRAM_PILOT_ENABLED:'false'",'').replace("['/api/webhook'", "['/api/instagram','/api/webhook'");
+ if(f==='pilot-smoke.cjs')s=s.replace(",INSTAGRAM_PILOT_ENABLED:'false'",'').replace("['/api/webhook'", "['/api/instagram','/api/webhook'").replace(/.*hub.mode=subscribe.*\n/,'');
  if(/-----BEGIN .*PRIVATE KEY|gh[pousr]_[A-Za-z0-9]{30}|github_pat_|AKIA[A-Z0-9]{16}|sb_secret_|eyJ[\w-]{15,}\.eyJ|(?:PASSWORD|SECRET|TOKEN|[A-Z_]+_KEY)\s*=\s*['"][^'"]{12}|C:\\Users\\|INSTAGRAM_PILOT|instagram_connections|instagram_receipts/i.test(s))throw Error('Manual review required for '+f);
  if(f==='.env.example'&&/^(?!NEXT_PUBLIC_SITE_URL=)[A-Z_]+=.+$/m.test(s))throw Error('Nonempty example');
  output.set(f,s);

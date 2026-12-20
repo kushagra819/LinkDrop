@@ -69,6 +69,7 @@ export default async function LoginPage({
             </button>
           </form> : <a className="btn-primary w-full py-3" href="/studio">Open local workspace</a>}
 
+          {configured() && <Link className="mt-4 block text-center text-sm underline" href="/register">Create an account</Link>}
           {configured() && <Link className="mt-4 block text-center text-sm underline" href="/recover">Forgot password?</Link>}
           <div className="mt-7 border-t border-[#deded7]/60 pt-5 text-center dark:border-neutral-800">
             <Link

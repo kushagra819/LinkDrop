@@ -5,6 +5,7 @@ import {type Data,type Person,type Job,csvCell,stages} from './model';
 import {parseCSV,report,localDate,notices} from './operations';
 import {stamp} from './Overview';
 import './reports.css';
+import {instagramReport} from './instagramEvents';
 
 type Props={data:Data;now:number;save:(d:Data,msg:string)=>Promise<void>;open:(id:string)=>void};
 function download(name:string,rows:(string|number)[][]){
@@ -17,11 +18,13 @@ export function Reports({data,now}:Pick<Props,'data'|'now'>){
  const today=new Date(now);today.setHours(24,0,0,0);
  const end=today.getTime(),start=today.setDate(today.getDate()-days);
  const current=report(data,start,end,id),prior=report(data,today.setDate(today.getDate()-days),start,id);
+ const live=instagramReport(data,start,end,id);
  const metrics=[['tests','Trigger tests'],['sent','Opening replies'],['unique','People reached'],['rate','Click rate']] as const;
  return <>
  <div className="tools"><select aria-label="Reporting period" value={days} onChange={e=>period(+e.target.value)}>{[7,14,30,90].map(n=><option value={n} key={n}>Last {n} days</option>)}</select>
  <select aria-label="Campaign" value={id} onChange={e=>filter(e.target.value)}><option value="">All automations</option>{data.rules.map(r=><option key={r.id} value={r.id}>{r.name}</option>)}</select>
  <button disabled={!current.tests} onClick={()=>download('campaigns-'+localDate(now),[['Campaign','Tests','Sent','Clicks','Click rate (%)','Waiting','Skipped','People'],...current.campaigns.map(c=>[c.name,c.tests,c.sent,c.clicks,c.rate,c.waiting,c.skipped,c.unique])])}><Download/>Export report</button></div>
+ {!data.sample&&<><article><h2>Instagram pilot</h2><p>{live.comments} matched comments · {live.contacts} contacts · {live.captured} capture only · {live.accepted} private replies accepted by Meta</p><small>Based on retained inbox records. Acceptance does not confirm delivery. Refresh after testing.</small></article><h2>Simulation results</h2></>}
  <div className="stats">{metrics.map(([k,label])=>{
  const diff=+(current[k]-prior[k]).toFixed(1);
  return <article key={k}><div>{label}</div><strong>{current[k]}{k==='rate'?'%':''}</strong><p>{diff>0?'+':''}{diff}{k==='rate'?' pp':''} vs previous {days} days</p></article>

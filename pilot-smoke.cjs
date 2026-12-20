@@ -53,6 +53,10 @@ async function run(){
     assert.deepEqual(await worker.json(),{processed:0,failed:0});
     assert.equal((await get('/api/schedule')).status,405);
     const studio=await get('/studio');
+    const registration=await get('/register');
+    assert.equal(registration.status,200);
+    assert.match(await registration.text(),/Create your account/);
+    assert.equal((await get('/api/instagram?hub.mode=subscribe')).status,403);
     assert.equal(studio.status,200);
     assert.equal(studio.headers.get('cross-origin-opener-policy'),'same-origin');
     assert.equal(studio.headers.get('x-content-type-options'),'nosniff');

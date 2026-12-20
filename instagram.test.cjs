@@ -6,11 +6,28 @@ const ts=require('typescript');
 function load(file){
  const out={};
  const js=ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText;
- new Function('exports','require',js)(out,p=>p==='../app/studio/model'?model:require(p));
+ new Function('exports','require',js)(out,p=>p==='../app/studio/model'||p==='./model'?model:require(p));
  return out;
 }
 const model=load('app/studio/model.ts');
 const {match,signed}=load('lib/pilot.ts');
+test('Instagram events preserve CRM edits, deduplicate comments and keep simulation totals separate',()=>{
+ const {captureComment,instagramReport}=load('app/studio/instagramEvents.ts');
+ const data={...model.sampleData(1000000000000),sample:false};
+ const event={id:'101',text:'book',from:{id:'456',username:'pilot'}};
+ const first=captureComment(data,'123',event,'book',10,'Capture only');
+ assert.ok(model.valid(first));
+ assert.equal(first.people.length,data.people.length+1);
+ first.people[0].notes='Keep';
+ assert.equal(captureComment(first,'123',event,'book',11,'Capture only'),first);
+ const second=captureComment(first,'123',{...event,id:'102'},'book',15,'Private reply accepted');
+ assert.equal(second.people[0].notes,'Keep');
+ assert.equal(second.runs,data.runs);
+ assert.equal(second.threads[0].messages.length,2);
+ assert.deepEqual(instagramReport(second,0,20,'book'),{comments:2,contacts:1,accepted:1,captured:1});
+ assert.equal(instagramReport(second,0,15,'').accepted,0);
+ assert.equal(instagramReport(second,0,20,'other').comments,0);
+});
 test('signed event body must match exactly',()=>{
  const bytes=Buffer.from('sample');
  const header='sha256='+crypto.createHmac('sha256','example').update(bytes).digest('hex');

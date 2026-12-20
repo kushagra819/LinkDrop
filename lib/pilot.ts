@@ -5,7 +5,7 @@ import {type Data,evaluate,valid} from '../app/studio/model';
 export const env=process.env;
 export function ready(){
  return Boolean(env.INSTAGRAM_PILOT_ENABLED==='true' && env.PILOT_SUPABASE_URL && env.PILOT_SUPABASE_ANON_KEY && env.SUPABASE_SERVICE_ROLE_KEY &&
- env.META_APP_ID && env.META_APP_SECRET && env.META_VERIFY_TOKEN && (env.ENCRYPTION_KEY?.length||0)>=32 &&
+ /^\d+$/.test(env.META_APP_ID||'') && /^\d+$/.test(env.META_CONFIG_ID||'') && env.META_APP_SECRET && env.META_VERIFY_TOKEN && (env.ENCRYPTION_KEY?.length||0)>=32 &&
  /^v\d+\.\d+$/.test(env.META_GRAPH_VERSION||'') && /^https:\/\/[^/?#]+$/.test(env.NEXT_PUBLIC_SITE_URL||''));
 }
 export function admin(){
@@ -18,7 +18,7 @@ export function signed(body:Buffer,header:string,secret:string){
 }
 export const callback=()=>env.NEXT_PUBLIC_SITE_URL+'/dashboard/instagram/callback';
 export async function graph(token:string,path:string,body?:object){
- const res=await fetch('https://graph.instagram.com/'+env.META_GRAPH_VERSION+'/'+path,{
+ const res=await fetch('https://graph.facebook.com/'+env.META_GRAPH_VERSION+'/'+path,{
  method:body?'POST':'GET',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
  body:body?JSON.stringify(body):undefined,cache:'no-store',redirect:'error',signal:AbortSignal.timeout(8000)});
  if(!res.ok)throw Error('Provider rejected request');

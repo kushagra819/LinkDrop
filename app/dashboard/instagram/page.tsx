@@ -13,8 +13,8 @@ async function connect(){
  if(!ready())redirect('/dashboard/instagram');
  const state=randomBytes(32).toString('hex');
  (await cookies()).set('ig_connect',user.id+'.'+state,{secure:true,httpOnly:true,sameSite:'lax',maxAge:600,path:'/'});
- const query=new URLSearchParams({client_id:env.META_APP_ID!,redirect_uri:callback(),state,response_type:'code',scope:'instagram_business_basic,instagram_business_manage_comments,instagram_business_manage_messages',force_authentication:'1'});
- redirect('https://www.instagram.com/oauth/authorize?'+query);
+ const query=new URLSearchParams({client_id:env.META_APP_ID!,config_id:env.META_CONFIG_ID!,redirect_uri:callback(),state,response_type:'code'});
+ redirect('https://www.facebook.com/dialog/oauth?'+query);
 }
 async function change(form:FormData){
  'use server';
@@ -32,8 +32,9 @@ async function change(form:FormData){
  const media=String(form.get('media'));
  const rule=String(form.get('rule'));
  const revision=Number(form.get('revision'));
- if(action!=='start'||env.INSTAGRAM_PILOT_SEND!=='true'||form.get('confirm')!=='on'||!/^\d+$/.test(tester)||!/^\d+$/.test(media)||!rule||!Number.isInteger(revision))redirect(fail);
- const result=await table.update({tester_id:tester,media_id:media,rule_id:rule,revision,armed_at:new Date().toISOString()})
+ const send=action==='start'&&env.INSTAGRAM_PILOT_SEND==='true';
+ if((!send&&action!=='capture')||form.get('confirm')!=='on'||!/^\d+$/.test(tester)||!/^\d+$/.test(media)||!rule||!Number.isInteger(revision))redirect(fail);
+ const result=await table.update({tester_id:tester,media_id:media,rule_id:(send?'send:':'capture:')+rule,revision,armed_at:new Date().toISOString()})
  .eq('owner_id',user.id).eq('instagram_id',String(form.get('account'))).eq('probe_id',tester).eq('probe_media',media).gt('probe_time',new Date(Date.now()-600000).toISOString()).select('owner_id').single();
  redirect(result.error?fail:'/dashboard/instagram');
 }
@@ -51,26 +52,28 @@ export default async function Instagram({searchParams}:{searchParams:Promise<{re
  const logs=await db.from('instagram_receipts').select('created_at,status').eq('owner_id',user.id).order('created_at',{ascending:false}).limit(10);
  const enabled=env.INSTAGRAM_PILOT_SEND==='true';
  const now=new Date().getTime();
- const active=enabled&&c?.armed_at&&Date.parse(c.armed_at)+3600000>now&&c.revision===w?.revision&&Date.parse(c.expires_at)>now;
+ const active=c?.armed_at&&Date.parse(c.armed_at)+3600000>now&&c.revision===w?.revision&&Date.parse(c.expires_at)>now;
  return <AppShell variant="dashboard"><main className="mx-auto max-w-xl space-y-6 px-6 py-12">
  <h1 className="text-3xl font-semibold">Instagram pilot</h1>
  {result==='failed'&&<p role="alert">Setup incomplete. Check permissions and reconnect before testing.</p>}
- <p>{c?'@'+c.username+' · Token expires '+c.expires_at.slice(0,10):'No connected account'}</p>
+ <p>{c?'@'+c.username+' · Pilot authorization ends '+new Date(c.expires_at).toISOString():'No connected account'}</p>
+ <p>Select exactly one Instagram Business or Creator profile in Meta.</p>
  <form action={connect}><button className="btn-primary">{c?'Reconnect':'Connect Instagram'}</button></form>
  {c&&<>
- <p>{active?'Live test enabled until '+new Date(Date.parse(c.armed_at)+3600000).toISOString():'Sending is off.'}</p>
+ <p>{active?(enabled&&c.rule_id?.startsWith('send:')?'Reply test':'Capture only')+' until '+new Date(Date.parse(c.armed_at)+3600000).toISOString():'Sending is off.'}</p>
  <form action={change} className="flex gap-5"><button name="action" value="stop">Stop test</button><button name="action" value="disconnect">Remove saved connection</button></form>
  <p>With testing stopped, comment LINKDROP TEST from your second account. Refresh this page and check the timestamp and media ID before using the reported ID.</p>
  {c.probe_id&&<p>Latest probe · {c.probe_time} · media {c.probe_media} · sender {c.probe_id}</p>}
  <p>Removing a connection deletes the saved token here. Revoke access in Instagram to remove app permissions.</p>
- {!enabled?<p>Server sending is disabled.</p>:!posts.length?<p>No media available. Check the connection.</p>:!rules.length?<p>Save an active post or reel comment rule without a follow gate first.</p>:
+ {!posts.length?<p>No media available. Check the connection.</p>:!rules.length?<p>Save an active post or reel comment rule without a follow gate first.</p>:
  <form action={change} className="grid gap-5">
  <input type="hidden" name="revision" value={w?.revision}/><input type="hidden" name="account" value={c.instagram_id}/>
  <label>Post or reel<select className="apple-input" name="media" required>{posts.filter(p=>['FEED','REELS'].includes(p.media_product_type)).map(p=><option key={p.id} value={p.id}>{p.media_product_type} · {p.caption?.slice(0,50)||p.id}</option>)}</select></label>
  <label>Matching automation<select name="rule" className="apple-input">{rules.map(r=><option key={r.id} value={r.id}>{r.trigger} · {r.name}</option>)}</select></label>
  <label>Tester Instagram ID from a comment event<input required className="apple-input" name="tester" pattern="[0-9]+"/></label>
- <label><input required type="checkbox" name="confirm"/> Allow real private replies and any configured public reply to this tester’s matching comments for one hour. Saving workspace edits stops the test.</label>
- <button className="btn-primary" name="action" value="start">Start controlled test</button></form>}
+ <label><input required type="checkbox" name="confirm"/> Save one matching tester comment to CRM and Inbox. Expires after one hour or a workspace edit.</label>
+ <button className="btn-primary" name="action" value="capture">Capture only · No replies</button>
+ {enabled&&<button name="action" value="start">Send one real private reply and configured public reply</button>}</form>}
  </>}
  <h2 className="text-xl font-semibold">Recent delivery attempts</h2>
  {logs.data?.map(l=><p key={l.created_at}>{l.created_at} · {l.status}</p>)}

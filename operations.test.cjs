@@ -2,7 +2,7 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),ts=require('typescript');
 const modules={};
-for(const file of ['model','operations','Overview','Reports']){
+for(const file of ['model','operations','instagramEvents','Overview','Reports']){
  const code=fs.readFileSync('app/studio/'+file+(file[0].toUpperCase()===file[0]?'.tsx':'.ts'),'utf8');
  const out=ts.transpileModule(code,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020,jsx:ts.JsxEmit.ReactJSX}});
  const api={};
