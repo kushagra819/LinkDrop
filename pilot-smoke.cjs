@@ -72,7 +72,7 @@ async function run(){
     assert.equal((await platformPost('https://example.invalid','{}')).status,403);
     assert.equal((await platformPost(base,'{}')).status,400);
     assert.equal((await platformPost(base,'x'.repeat(2050))).status,413);
-    for(const path of ['/dashboard','/dashboard/contacts','/dashboard/settings','/dashboard/analytics']){
+    for(const path of ['/platform','/dashboard','/dashboard/contacts','/dashboard/settings','/dashboard/analytics']){
       assert.equal((await get(path,'autodmx_session=obsolete')).status,307,path);
     }
     for(const path of ['/api/webhook','/api/cron/drain-queue','/r/example'])assert.equal((await get(path)).status,404,path);
@@ -113,6 +113,7 @@ async function run(){
     assert.ok(cookies.some(c=>/HttpOnly/i.test(c)&&/Secure/i.test(c)));
     const cookie=cookies.map(c=>c.split(';')[0]).join('; ');
     const page=await get('/dashboard',cookie);
+    assert.equal((await get('/platform',cookie)).status,200);
     assert.equal(page.status,200);
     const html=await page.text();
     assert.ok(html.includes('Sample studio'));
