@@ -4,20 +4,27 @@ const assert=require('node:assert/strict');
 const {spawn}=require('node:child_process');
 const {once}=require('node:events');
 const user={id:'00000000-0000-4000-8000-000000000001',email:'owner@example.invalid',email_confirmed_at:new Date().toISOString(),aud:'authenticated',role:'authenticated',app_metadata:{},user_metadata:{}};
-let requests=0;
+let requests=0,challenge,updates=0;
+const resetCode='synthetic-recovery-code-1234';
 const auth=http.createServer(async(req,res)=>{
   res.setHeader('Content-Type','application/json');
   if(req.headers.authorization==='Bearer mock-service'&&req.url.startsWith('/rest/v1/workspaces')){
     if(req.method==='GET')return res.end('[]');
   }
   if(req.url.startsWith('/auth/v1/recover')){
+    let body='';
+    for await(const chunk of req)body+=chunk;
+    challenge=JSON.parse(body).code_challenge;
+    assert.equal(new URL(req.url,'http://localhost').searchParams.get('redirect_to'),'http://127.0.0.1:39841/recover');
     requests++;
     return res.end('{}');
   }
-  if(req.url.startsWith('/auth/v1/verify')){
+  if(req.url.startsWith('/auth/v1/token?grant_type=pkce')){
     let body='';
     for await(const chunk of req)body+=chunk;
-    if(JSON.parse(body).token==='123456')return res.end(JSON.stringify({user,access_token:'synthetic-token',refresh_token:'sample-refresh',token_type:'bearer',expires_in:3600}));
+    const {auth_code,code_verifier}=JSON.parse(body);
+    if(auth_code===resetCode&&require('node:crypto').createHash('sha256').update(code_verifier).digest('base64url')===challenge)
+      return res.end(JSON.stringify({user,access_token:'synthetic-token',refresh_token:'sample-refresh',token_type:'bearer',expires_in:3600}));
   }
   if(req.url.startsWith('/auth/v1/token?grant_type=password')){
     let body='';
@@ -27,6 +34,7 @@ const auth=http.createServer(async(req,res)=>{
     }
   }
   if(req.headers.authorization==='Bearer synthetic-token'){
+    if(req.url==='/auth/v1/user'&&req.method==='PUT')updates++;
     if(req.url==='/auth/v1/user')return res.end(JSON.stringify(user));
     if(req.url.startsWith('/auth/v1/logout'))return res.end('{}');
     if(req.url.startsWith('/rest/v1/workspaces'))return res.end(JSON.stringify([{name:'Sample studio',revision:0,studio:null}]));
@@ -80,16 +88,23 @@ async function run(){
     };
     const login=await (await get('/login')).text();
     const recovery=await (await get('/recover')).text();
+    let proof='';
     for(let i=0;i<3;i++){
       const response=await post('/recover',recovery,'','');
-      assert.match(response.headers.get('location')||'',/step=verify/);
+      assert.match(response.headers.get('location')||'',/step=sent/);
+      const header=response.headers.getSetCookie().find(h=>h.startsWith('ld-recovery='));
+      if(header){assert.match(header,/HttpOnly/);proof=header.split(';')[0]}
     }
     assert.equal(requests,2);
-    const verify=await (await get('/recover?step=verify')).text();
-    for(const code of ['111111','123456']){
-      const reset=await post('/recover?step=verify',verify,'','new-sample-pass',code);
-      assert.match(reset.headers.get('location')||'',code==='123456'?/reset=1/:/error=1/);
+    const path='/recover?code='+resetCode;
+    assert.doesNotMatch(await (await get(path)).text(),/Update password/);
+    const verify=await (await get(path,proof)).text();
+    assert.match(verify,/Update password/);
+    for(const [cookie,code] of [['',resetCode],[proof,'invalid-recovery-code-123'],[proof,resetCode]]){
+      const reset=await post(path,verify,cookie,'new-sample-pass',code);
+      assert.match(reset.headers.get('location')||'',cookie&&code===resetCode?/reset=1/:/error=1/);
     }
+    assert.equal(updates,1);
     const failed=await post('/login',login,'','invalid');
     assert.match(failed.headers.get('location')||'',/login\?error/);
     const ok=await post('/login',login,'','sample-pass');
