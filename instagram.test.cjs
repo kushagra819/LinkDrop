@@ -83,3 +83,70 @@ test('reel pilot rejects near matches and keeps duplicate deliveries out of CRM 
  for(let i=0;i<1000;i++)assert.equal(captureComment(first,'123',event,'book',now+i,'Capture only'),first);
  assert.deepEqual(instagramReport(first,now-1,now+1,'book'),{comments:1,contacts:1,captured:1,accepted:0});
 });
+
+test('all commenters share an exact rule but each sender gets only one reply per window',()=>{
+ const {audienceKey}=load('lib/pilot.ts');
+ const {captureComment}=load('app/studio/instagramEvents.ts');
+ const now=Date.now();
+ const data={...model.sampleData(now),sample:false};
+ const rule=data.rules.find(r=>r.id==='book');
+ Object.assign(rule,{mode:'Exact',keywords:'LDTEST42'});
+ const c={instagram_id:'123',tester_id:null,media_id:'789',rule_id:audienceKey(rule),revision:4,armed_at:new Date(now-100).toISOString(),expires_at:new Date(now+7200000).toISOString()};
+ const event={id:'222',text:'ldtest42',from:{id:'456',username:'first'},media:{id:'789',media_product_type:'REELS'}};
+ const run=(d,e={},time=now)=>match(c,'123',{...event,...e},d,9,time);
+ assert.ok(run(data));
+ const next=captureComment(data,'123',event,'book',now,'Both replies accepted');
+ assert.equal(run(next,{id:'223'}),undefined);
+ assert.ok(run(next,{id:'224',from:{id:'457',username:'second'}}));
+ for(const e of [{from:{id:'123'}},{from:{}},{parent_id:'1'},{media:{...event.media,id:'888'}},{text:'LDTEST42 extra'}])assert.equal(run(data,e),undefined);
+ assert.equal(run(data,{},now+3600000),undefined);
+ rule.message='changed';
+ assert.equal(run(data),undefined);
+ rule.mode='Any';
+ c.rule_id=audienceKey(rule);
+ assert.equal(run(data),undefined);
+});
+
+test('webhook handles multiple commenters, retries and private reply rejection in one batch',async()=>{
+ const pilot=load('lib/pilot.ts');
+ const now=Date.now();
+ const studio={...model.sampleData(now),sample:false};
+ const rule=studio.rules.find(r=>r.id==='book');
+ Object.assign(rule,{mode:'Exact',keywords:'LDTEST42'});
+ const connection={owner_id:'owner',instagram_id:'123',media_id:'789',rule_id:pilot.audienceKey(rule),armed_at:new Date(now-500).toISOString(),expires_at:new Date(now+3600000).toISOString()};
+ const workspace={owner_id:'owner',studio,revision:8};
+ const receipts=new Map(),calls=[];
+ function from(name){
+  const filters={};
+  let update;
+  const query={
+   select(){return query},eq(k,v){filters[k]=v;return query},gt(){return query},
+   insert(row){if(receipts.has(row.comment_id))return {error:{code:'23505'}};receipts.set(row.comment_id,row);return {}},
+   update(values){update=values;return query},
+   maybeSingle(){
+    const row=name==='workspaces'?workspace:connection;
+    if(Object.entries(filters).some(([k,v])=>row[k]!==v))return {data:null};
+    if(update){Object.assign(row,structuredClone(update));if(name==='workspaces')row.revision++}
+    return {data:structuredClone(row)};
+   },
+   then(resolve){Object.assign(receipts.get(filters.comment_id),update);resolve({})}
+  };
+  return query;
+ }
+ const mocks={
+  '@/lib/pilot':{...pilot,ready:()=>true,signed:()=>true,admin:()=>({from}),env:{INSTAGRAM_PILOT_SEND:'true'},
+   graph:async(_,path,body)=>{calls.push([path,body.recipient?.comment_id]);if(body.recipient?.comment_id==='4')throw Error('rejected');return {message_id:'accepted',id:'reply'}}},
+  '@/lib/crypto':{decrypt:()=>''},'@/app/studio/model':model,'@/app/studio/instagramEvents':load('app/studio/instagramEvents.ts')
+ };
+ const route={};
+ const src=fs.readFileSync('app/api/instagram/route.ts','utf8');
+ new Function('exports','require',ts.transpileModule(src,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText)(route,p=>mocks[p]);
+ const changes=['456','456','457','458'].map((id,i)=>({field:'comments',value:{id:String(i+1),from:{id,username:'person'+id},text:'ldtest42',media:{id:'789',media_product_type:'REELS'}}}));
+ const post=()=>route.POST(new Request('https://example.invalid',{method:'POST',body:JSON.stringify({object:'instagram',entry:[{id:'123',changes}]})}));
+ assert.equal((await post()).status,200);
+ assert.equal((await post()).status,200);
+ assert.deepEqual(calls.map(([path,id])=>id||path),['1','1/replies','3','3/replies','4']);
+ assert.equal(receipts.get('4').status,'Delivery unconfirmed');
+ assert.equal(receipts.size,3);
+ assert.ok(connection.armed_at);
+});

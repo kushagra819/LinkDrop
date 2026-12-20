@@ -2,7 +2,7 @@ import {cookies} from 'next/headers';
 import {randomBytes} from 'node:crypto';
 import {redirect} from 'next/navigation';
 import {requireUser} from '@/utils/supabase/server';
-import {admin,callback,env,graph,pilotOwner} from '@/lib/pilot';
+import {admin,audienceKey,audienceRule,callback,env,graph,pilotOwner} from '@/lib/pilot';
 import {decrypt} from '@/lib/crypto';
 import {AppShell} from '../../_components/AppShell';
 import {type Rule,valid} from '../../studio/model';
@@ -33,6 +33,20 @@ async function change(form:FormData){
  const media=String(form.get('media'));
  const rule=String(form.get('rule'));
  const revision=Number(form.get('revision'));
+ if(action==='audience'){
+  if(env.INSTAGRAM_PILOT_SEND!=='true'||form.get('publicConfirm')!=='on'||!/^\d+$/.test(media))redirect(fail);
+  const {data:w}=await db.from('workspaces').select('studio,revision').eq('owner_id',user.id).eq('revision',revision).maybeSingle();
+  const selected=w&&valid(w.studio)&&w.studio.rules.find((r:Rule)=>r.id===rule);
+  if(!selected||!audienceRule(w.studio,audienceKey(selected)))redirect(fail);
+  const {data:c}=await db.from('instagram_connections').select('*').eq('owner_id',user.id).eq('instagram_id',String(form.get('account'))).maybeSingle();
+  if(!c||Date.parse(c.expires_at)<=Date.now())redirect(fail);
+  const list=await graph(decrypt(c.ciphertext),c.instagram_id+'/media?fields=id,caption,media_product_type&limit=20').catch(()=>null);
+  const kind=selected.trigger==='Reel comment'?'REELS':'FEED';
+  if(!list?.data?.some((p:{id:string;media_product_type:string})=>p.id===media&&p.media_product_type===kind))redirect(fail);
+  const saved=await table.update({tester_id:null,media_id:media,rule_id:audienceKey(selected),revision,armed_at:new Date().toISOString()})
+   .eq('owner_id',user.id).eq('instagram_id',c.instagram_id).select('owner_id').single();
+  redirect(saved.error?fail:'/dashboard/instagram');
+ }
  const send=action==='start'&&env.INSTAGRAM_PILOT_SEND==='true';
  if((!send&&action!=='capture')||form.get('confirm')!=='on'||!/^\d+$/.test(tester)||!/^\d+$/.test(media)||!rule||!Number.isInteger(revision))redirect(fail);
  const result=await table.update({tester_id:tester,media_id:media,rule_id:(send?'send:':'capture:')+rule,revision,armed_at:new Date().toISOString()})
@@ -53,7 +67,8 @@ export default async function Instagram({searchParams}:{searchParams:Promise<{re
  const logs=await db.from('instagram_receipts').select('created_at,status').eq('owner_id',user.id).order('created_at',{ascending:false}).limit(10);
  const enabled=env.INSTAGRAM_PILOT_SEND==='true';
  const now=new Date().getTime();
- const active=c?.armed_at&&Date.parse(c.armed_at)+3600000>now&&c.revision===w?.revision&&Date.parse(c.expires_at)>now;
+ const open=enabled&&c?.rule_id?.startsWith('audience:')&&w&&audienceRule(w.studio,c.rule_id);
+ const active=c?.armed_at&&Date.parse(c.armed_at)+3600000>now&&(open||c.revision===w?.revision)&&Date.parse(c.expires_at)>now;
  return <AppShell variant="dashboard"><main className="mx-auto max-w-xl space-y-6 px-6 py-12">
  <h1 className="text-3xl font-semibold">Instagram pilot</h1>
  {result==='failed'&&<p role="alert">Setup incomplete. Check permissions and reconnect before testing.</p>}
@@ -61,8 +76,16 @@ export default async function Instagram({searchParams}:{searchParams:Promise<{re
  <p>Select exactly one Instagram Business or Creator profile in Meta.</p>
  <form action={connect}><button className="btn-primary">{c?'Reconnect':'Connect Instagram'}</button></form>
  {c&&<>
- <p>{active?(enabled&&c.rule_id?.startsWith('send:')?'Reply test':'Capture only')+' until '+new Date(Date.parse(c.armed_at)+3600000).toISOString():'Sending is off.'}</p>
+ <p>{active?(open?'All commenters · '+open.name:enabled&&c.rule_id?.startsWith('send:')?'Reply test':'Capture only')+' until '+new Date(Date.parse(c.armed_at)+3600000).toISOString():'Sending is off.'}</p>
  <form action={change} className="flex gap-5"><button name="action" value="stop">Stop test</button><button name="action" value="disconnect">Remove saved connection</button></form>
+ {enabled&&rules.some(r=>r.mode==='Exact')&&posts.length>0&&<form action={change} className="grid gap-4 rounded-2xl border p-5">
+ <h2 className="text-xl font-semibold">All commenters</h2>
+ <input type="hidden" name="revision" value={w?.revision}/><input type="hidden" name="account" value={c.instagram_id}/>
+ <label>Selected post or reel<select className="apple-input" name="media" required>{posts.filter(p=>['FEED','REELS'].includes(p.media_product_type)).map(p=><option key={p.id} value={p.id}>{p.media_product_type} · {p.caption?.slice(0,50)||p.id}</option>)}</select></label>
+ <label>Exact keyword automation<select name="rule" className="apple-input">{rules.filter(r=>r.mode==='Exact').map(r=><option key={r.id} value={r.id}>{r.name} · {r.keywords}</option>)}</select></label>
+ <label><input required type="checkbox" name="publicConfirm"/> Send the configured DM and optional public reply once per matching account for one hour. Editing the rule stops replies.</label>
+ <button className="btn-primary" name="action" value="audience">Enable replies for all commenters</button></form>}
+ <h2 className="text-xl font-semibold">Single tester</h2>
  <p>With testing stopped, comment LINKDROP TEST from your second account. Refresh this page and check the timestamp and media ID before using the reported ID.</p>
  {c.probe_id&&<p>Latest probe · {c.probe_time} · media {c.probe_media} · sender {c.probe_id}</p>}
  <p>Removing a connection deletes the saved token here. Revoke access in Instagram to remove app permissions.</p>

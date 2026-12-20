@@ -1,7 +1,7 @@
-import {admin,env,ready,signed,graph,match} from '@/lib/pilot';
+import {admin,audienceRule,env,ready,signed,graph,match} from '@/lib/pilot';
 import {decrypt} from '@/lib/crypto';
 import {captureComment} from '@/app/studio/instagramEvents';
-import {valid} from '@/app/studio/model';
+import {type Data,valid} from '@/app/studio/model';
 
 export function GET(req:Request){
  const q=new URL(req.url).searchParams;
@@ -31,31 +31,49 @@ export async function POST(req:Request){
    }
    continue;
   }
-  const workspace=await db.from('workspaces').select('studio,revision').eq('owner_id',c.owner_id).maybeSingle();
-  if(workspace.error)return new Response(null,{status:503});
-  if(!workspace.data)continue;
+  const open=c.rule_id?.startsWith('audience:');
+  const send=env.INSTAGRAM_PILOT_SEND==='true'&&(open||c.rule_id?.startsWith('send:'));
+  if(!send&&!c.rule_id?.startsWith('capture:'))continue;
+  const load=()=>db.from('workspaces').select('studio,revision').eq('owner_id',c.owner_id).maybeSingle();
   for(const change of entry.changes){
    if(change?.field!=='comments'||!change.value)continue;
-   const send=env.INSTAGRAM_PILOT_SEND==='true'&&c.rule_id?.startsWith('send:');
-   if(!send&&!c.rule_id?.startsWith('capture:'))continue;
-   const rule=c.rule_id.slice(send?5:8);
-   const plan=match({...c,rule_id:rule},entry.id,change.value,workspace.data.studio,workspace.data.revision,Date.now());
-   if(!plan)continue;
    const id=change.value.id;
-   const next=captureComment(workspace.data.studio,c.instagram_id,change.value,rule,Date.now(),send?'Delivery unconfirmed':'Capture only');
-   if(next===workspace.data.studio||!valid(next)||Buffer.byteLength(JSON.stringify(next))>700000)continue;
-   const claim=await db.from('instagram_receipts').insert({comment_id:id,owner_id:c.owner_id});
-   if(claim.error?.code==='23505')continue;
-   if(claim.error)return new Response(null,{status:503});
+   let plan:ReturnType<typeof match>;
+   let claimed=false;
+   let captured=false;
    const receipt=db.from('instagram_receipts');
-   const saved=await db.from('workspaces').update({studio:next}).eq('owner_id',c.owner_id).eq('revision',c.revision).select('revision').maybeSingle();
-   if(saved.error||!saved.data){
-    await receipt.update({status:'Capture blocked · check limits, pause or revision'}).eq('comment_id',id);
+   // Each incoming comment can advance the revision. Re-evaluate on conflicts.
+   for(let retry=0;retry<4;retry++){
+    const workspace=await load();
+    if(workspace.error)return new Response(null,{status:503});
+    if(!workspace.data)break;
+    const {studio,revision}=workspace.data;
+    const rule=open?audienceRule(studio,c.rule_id)?.id:c.rule_id.slice(send?5:8);
+    if(!rule)break;
+    plan=match({...c,rule_id:open?c.rule_id:rule},entry.id,change.value,studio,revision,Date.now());
+    if(!plan)break;
+    const next=captureComment(studio,c.instagram_id,change.value,rule,Date.now(),send?'Delivery unconfirmed':'Capture only');
+    if(next===studio||!valid(next)||Buffer.byteLength(JSON.stringify(next))>700000)break;
+    if(!claimed){
+     const claim=await receipt.insert({comment_id:id,owner_id:c.owner_id});
+     if(claim.error?.code==='23505')break;
+     if(claim.error)return new Response(null,{status:503});
+     claimed=true;
+    }
+    const saved=await db.from('workspaces').update({studio:next}).eq('owner_id',c.owner_id).eq('revision',revision).select('revision').maybeSingle();
+    if(saved.error||!open||saved.data){captured=!!saved.data&&!saved.error;break}
+   }
+   const log=(status:string)=>db.from('instagram_receipts').update({status}).eq('owner_id',c.owner_id).eq('comment_id',id);
+   if(!captured||!plan){
+    if(claimed)await log('Capture blocked · check limits, pause or revision');
     continue;
    }
-   const armed=await db.from('instagram_connections').update({armed_at:null}).eq('owner_id',c.owner_id).eq('instagram_id',entry.id).eq('armed_at',c.armed_at).select('owner_id').maybeSingle();
+   const connection=db.from('instagram_connections');
+   const armed=await (open?connection.select('owner_id'):connection.update({armed_at:null}).select('owner_id'))
+    .eq('owner_id',c.owner_id).eq('instagram_id',entry.id).eq('armed_at',c.armed_at).eq('rule_id',c.rule_id)
+    .gt('expires_at',new Date().toISOString()).gt('armed_at',new Date(Date.now()-3600000).toISOString()).maybeSingle();
    if(!send||!armed.data){
-    await receipt.update({status:send?'Stopped before sending':'Capture only'}).eq('comment_id',id);
+    await log(send?'Stopped before sending':'Capture only');
     break;
    }
    let status='Delivery unconfirmed';
@@ -70,13 +88,19 @@ export async function POST(req:Request){
      if(reply.id)status='Both replies accepted';
     }
    }catch{/* Never retry uncertain sends or expose credentials. */}
-   await db.from('instagram_receipts').update({status}).eq('owner_id',c.owner_id).eq('comment_id',id);
-   const record=next.threads?.[0].messages.at(-1)?.instagram;
-   if(record&&status!=='Delivery unconfirmed'){
+   await log(status);
+   // Merge the result into the latest inbox without overwriting concurrent comments.
+   if(status!=='Delivery unconfirmed')for(let retry=0;retry<4;retry++){
+    const {data}=await load();
+    if(!data||!valid(data.studio))break;
+    const studio:Data=data.studio;
+    const record=studio.threads?.flatMap(t=>t.messages).find(m=>m.instagram?.comment===id)?.instagram;
+    if(!record)break;
     record.status=status;
-    await db.from('workspaces').update({studio:next}).eq('owner_id',c.owner_id).eq('revision',saved.data.revision);
+    const updated=await db.from('workspaces').update({studio}).eq('owner_id',c.owner_id).eq('revision',data.revision).select('revision').maybeSingle();
+    if(updated.error||updated.data)break;
    }
-   break;
+   if(!open)break;
   }
  }
  return new Response('OK');

@@ -1,8 +1,8 @@
 import 'server-only';
 import {createClient} from '@supabase/supabase-js';
 import check from '../preflight.cjs';
-import {createHmac,timingSafeEqual} from 'node:crypto';
-import {type Data,evaluate,valid} from '../app/studio/model';
+import {createHash,createHmac,timingSafeEqual} from 'node:crypto';
+import {type Data,type Rule,evaluate,valid} from '../app/studio/model';
 
 export const env=process.env;
 export function ready(){
@@ -29,16 +29,28 @@ export async function graph(token:string,path:string,body?:object){
 }
 export type Connection={instagram_id:string;tester_id:string;media_id:string;armed_at:string;expires_at:string;rule_id:string;revision:number};
 export type Comment={id:string;text:string;from:{id:string;username:string};media:{id:string;media_product_type:string};parent_id?:string};
+// Bind ongoing consent to the exact saved rule, independent of inbox revision changes.
+export function audienceKey(rule:Rule){
+ return 'audience:'+createHash('sha256').update(JSON.stringify(rule)).digest('hex')+':'+rule.id;
+}
+export function audienceRule(data:Data,key:string){
+ if(!valid(data)||data.sample)return;
+ return data.rules.find(r=>r.mode==='Exact'&&r.keywords.trim()&&r.status==='Active'&&!r.gate&&!r.steps?.length&&
+  (r.trigger==='Reel comment'||r.trigger==='Post comment')&&audienceKey(r)===key);
+}
 export function match(c:Connection,entry:string,event:Comment,studio:Data,revision:number,now:number){
+ const open=c.rule_id?.startsWith('audience:');
  if(!c.armed_at||!(Date.parse(c.armed_at)<=now&&now-Date.parse(c.armed_at)<3600000)||
- !(Date.parse(c.expires_at)>now)||c.revision!==revision||c.instagram_id!==entry||
- !c.tester_id||event.from?.id!==c.tester_id||event.from.id===entry||event.parent_id||
+ !(Date.parse(c.expires_at)>now)||(!open&&c.revision!==revision)||c.instagram_id!==entry||
+ !/^\d+$/.test(event.from?.id)||(!open&&(!c.tester_id||event.from.id!==c.tester_id))||event.from.id===entry||event.parent_id||
  !c.media_id||event.media?.id!==c.media_id||!/^\d+$/.test(event.id)||typeof event.text!=='string'||
  !valid(studio)||studio.sample)return;
  const kind=event.media.media_product_type;
  const trigger=kind==='REELS'?'Reel comment':kind==='FEED'?'Post comment':null;
- const r=studio.rules.find(x=>x.id===c.rule_id);
+ const r=open?audienceRule(studio,c.rule_id):studio.rules.find(x=>x.id===c.rule_id);
  if(!r||r.steps?.length||r.trigger!==trigger||r.status!=='Active'||r.gate||evaluate(r,event.text,false)!=='Sent')return;
+ if(open&&studio.threads?.some(t=>t.id==='ig-'+entry+'-'+event.from.id&&
+  t.messages.some(m=>m.instagram?.rule===r.id&&m.time>=Date.parse(c.armed_at))))return;
  const fill=(s:string)=>s.replaceAll('{{username}}',event.from.username||'there').trim();
  const message=[fill(r.message),r.url].filter(Boolean).join('\n');
  if(!message||message.length>1000)return;
