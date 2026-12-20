@@ -1,8 +1,8 @@
-import Link from 'next/link';
+import { redirect } from 'next/navigation';
 import { requireUser } from '@/utils/supabase/server';
 import ContactsTable from './ContactsTable';
 import { AppShell } from '../../_components/AppShell';
-import { Users, AlertCircle } from 'lucide-react';
+import { AlertCircle } from 'lucide-react';
 
 export const dynamic = 'force-dynamic';
 
@@ -50,29 +50,7 @@ export default async function ContactsPage({
   }
 
   // Handle empty state
-  if (!accounts || accounts.length === 0) {
-    return (
-      <AppShell variant="dashboard" activeNav="contacts">
-        <div className="mx-auto flex max-w-3xl flex-col items-center px-5 py-24 text-center sm:px-8">
-          <div className="mb-6 flex h-14 w-14 items-center justify-center rounded-2xl border border-neutral-200 bg-white shadow-sm dark:border-neutral-800 dark:bg-neutral-900">
-            <Users className="h-6 w-6 text-neutral-600 dark:text-neutral-400" />
-          </div>
-          <h2 className="text-2xl font-semibold tracking-tight text-neutral-900 dark:text-white">
-            No connected accounts
-          </h2>
-          <p className="mt-2 max-w-sm text-sm text-neutral-600 dark:text-neutral-400">
-            Instagram connections are disabled during the private pilot.
-          </p>
-          <Link
-            href="/dashboard/settings"
-            className="btn-primary mt-6 px-5 py-2.5 text-sm"
-          >
-            Go to settings
-          </Link>
-        </div>
-      </AppShell>
-    );
-  }
+  if (!accounts?.length) redirect('/dashboard?view=contacts');
 
   // 2. Select active account safely
   const activeAccount =

@@ -66,3 +66,20 @@ test('Instagram pilot uses a server-only secret and restricts account operations
   assert.throws(()=>pilot.admin(),/not configured/);
  }
 });
+
+test('reel pilot rejects near matches and keeps duplicate deliveries out of CRM and analytics',()=>{
+ const {captureComment,instagramReport}=load('app/studio/instagramEvents.ts');
+ const now=Date.now();
+ const data={...model.sampleData(now),sample:false};
+ const rule=data.rules.find(r=>r.id==='book');
+ Object.assign(rule,{mode:'Exact',keywords:'LDTEST42'});
+ const account={instagram_id:'123',tester_id:'456',media_id:'789',rule_id:'book',revision:4,armed_at:new Date(now-1).toISOString(),expires_at:new Date(now+7200000).toISOString()};
+ const event={id:'222',text:'LDTEST42',from:{id:'456',username:'tester'},media:{id:'789',media_product_type:'REELS'}};
+ const run=input=>match(account,'123',{...event,...input},data,4,now);
+ assert.ok(run({}));
+ for(const text of ['LDTEST420','please LDTEST42','LINKDROP TEST',''])assert.equal(run({text}),undefined);
+ assert.equal(run({media:{...event.media,media_product_type:'FEED'}}),undefined);
+ const first=captureComment(data,'123',event,'book',now,'Capture only');
+ for(let i=0;i<1000;i++)assert.equal(captureComment(first,'123',event,'book',now+i,'Capture only'),first);
+ assert.deepEqual(instagramReport(first,now-1,now+1,'book'),{comments:1,contacts:1,captured:1,accepted:0});
+});

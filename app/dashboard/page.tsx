@@ -8,9 +8,11 @@ import {roleFor,validControl} from '../studio/access';
 import {saveStudio} from './save';
 import Picker from './Picker';
 
-export default async function Dashboard({searchParams}:{searchParams:Promise<{workspace?:string}>}){
+export default async function Dashboard({searchParams}:{searchParams:Promise<{workspace?:string;view?:string}>}){
  const {client,user}=await requireUser();
- const owner=(await searchParams).workspace||user.id;
+ const {workspace,view}=await searchParams;
+ const owner=workspace||user.id;
+ const initialTab=view==='analytics'?'Analytics':view==='contacts'?'Contacts':'Overview';
  const list=await client.from('workspaces').select('owner_id,name');
  if(list.error)throw Error('Workspace unavailable');
  const options=[{id:user.id,label:'My workspace'},...(list.data||[]).filter(w=>w.owner_id&&w.owner_id!==user.id).map(w=>({id:w.owner_id,label:w.name}))];
@@ -21,6 +23,6 @@ export default async function Dashboard({searchParams}:{searchParams:Promise<{wo
  initial.profile.name=data?.name||'';
  const role=roleFor(initial,owner,user.id);
  if(!role)redirect('/dashboard');
- return <Studio key={owner} initial={initial} owner={owner} role={role} revision={data?.revision??(data?0:-1)} saveAction={saveStudio.bind(null,owner)}
+ return <Studio key={owner+':'+initialTab} initialTab={initialTab} initial={initial} owner={owner} role={role} revision={data?.revision??(data?0:-1)} saveAction={saveStudio.bind(null,owner)}
   account={<><Picker owner={owner} options={options}/>{process.env.INSTAGRAM_PILOT_ENABLED==='true'&&role==='Owner'&&<Link href="/dashboard/instagram">Instagram</Link>}<form action={logout}><button>Sign out</button></form></>}/>;
 }

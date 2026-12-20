@@ -22,7 +22,7 @@ import Overview,{ActivityList} from './Overview';
 import './studio.css';
 import './design.css';
 
-type Props={role?:Role;owner?:string;initial?:Data;revision?:number;saveAction?:(data:Data,revision:number)=>Promise<boolean>;account?:ReactNode};
+type Props={initialTab?:'Analytics'|'Contacts'|'Overview';role?:Role;owner?:string;initial?:Data;revision?:number;saveAction?:(data:Data,revision:number)=>Promise<boolean>;account?:ReactNode};
 // Keep the original storage namespace so existing browser profiles retain their records.
 const key='pingvale.local.v1';
 const subscribe=()=>()=>{};
@@ -33,7 +33,7 @@ export default function Studio(props:Props){
  const ready=useSyncExternalStore(subscribe,()=>true,()=>false);
  return ready?<Workspace {...props}/>:<div className="p-8">{props.initial?.profile.name||'LinkDrop'} · Loading workspace…{props.account}</div>
 }
-function Workspace({role:assigned='Owner',owner='local',initial,revision=-1,saveAction,account}:Props){
+function Workspace({initialTab='Overview',role:assigned='Owner',owner='local',initial,revision=-1,saveAction,account}:Props){
  const [state,setState]=useState(()=>{
   if(initial)return {data:initial,revision,raw:null,blocked:false};
   try{
@@ -49,7 +49,7 @@ function Workspace({role:assigned='Owner',owner='local',initial,revision=-1,save
  const writable=role!=='Viewer';
  const settings=role==='Owner'||role==='Manager';
  const [expanded,expand]=useState(false);
- const [tab,setTab]=useState('Overview');
+ const [tab,setTab]=useState<string>(initialTab);
  const [modal,display]=useState<Modal|null>(initial&&!initial.profile.name&&assigned==='Owner'?{kind:'setup'}:null);
  const [query,search]=useState('');
  const [filter,choose]=useState('');
