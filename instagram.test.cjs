@@ -5,8 +5,8 @@ const fs=require('node:fs');
 const ts=require('typescript');
 function load(file){
  const out={};
- const js=ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText;
- new Function('exports','require',js)(out,p=>p==='../app/studio/model'||p==='./model'?model:require(p));
+ const js=ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{esModuleInterop:true,module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText;
+ new Function('exports','require',js)(out,p=>p==='server-only'?{}:p==='../preflight.cjs'?require('./preflight.cjs'):p==='../app/studio/model'||p==='./model'?model:require(p));
  return out;
 }
 const model=load('app/studio/model.ts');
@@ -48,4 +48,21 @@ test('only the selected owner, tester, media, time and workspace revision match'
  assert.equal(run({},{text:'cancel booking'}),undefined);
  data.sample=true;
  assert.equal(run(),undefined);
+});
+
+test('Instagram pilot uses a server-only secret and restricts account operations to its owner',()=>{
+ const pilot=load('lib/pilot.ts');
+ const check=require('./preflight.cjs');
+ const e={NEXT_PUBLIC_SITE_URL:'https://app.example.org',PILOT_SUPABASE_URL:'https://example.supabase.co',PILOT_SUPABASE_ANON_KEY:'sb_publishable_'+'x'.repeat(25),NEXT_PUBLIC_CONTACT_EMAIL:'pilot@example.org',OPERATOR_NAME:'Test',
+ INSTAGRAM_PILOT_OWNER_EMAIL:'owner@example.org',INSTAGRAM_PILOT_ENABLED:'true',INSTAGRAM_SUPABASE_SECRET_KEY:'sb_secret_'+'s'.repeat(32),META_APP_ID:'123',META_CONFIG_ID:'456',META_GRAPH_VERSION:'v27.0',META_APP_SECRET:'a'.repeat(32),META_VERIFY_TOKEN:'b'.repeat(32),ENCRYPTION_KEY:'c'.repeat(32)};
+ pilot.env=e;
+ assert.deepEqual(check(e),[]);
+ assert.ok(pilot.ready());
+ assert.ok(pilot.pilotOwner('Owner@example.org'));
+ assert.ok(!pilot.pilotOwner('someone@example.org'));
+ for(const change of [{CONTEXT:'deploy-preview'},{INSTAGRAM_SUPABASE_SECRET_KEY:e.PILOT_SUPABASE_ANON_KEY},{INSTAGRAM_SUPABASE_SECRET_KEY:''},{SUPABASE_SERVICE_ROLE_KEY:'legacy'},{SCHEDULER_SECRET:'worker'},{NEXT_PUBLIC_KEY:e.INSTAGRAM_SUPABASE_SECRET_KEY},{META_VERIFY_TOKEN:e.ENCRYPTION_KEY},{PILOT_SUPABASE_URL:'https://example.invalid'},{INSTAGRAM_PILOT_OWNER_EMAIL:''}]){
+  pilot.env={...e,...change};
+  assert.equal(pilot.ready(),false);
+  assert.throws(()=>pilot.admin(),/not configured/);
+ }
 });

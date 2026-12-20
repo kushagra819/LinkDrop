@@ -2,7 +2,7 @@ import {cookies} from 'next/headers';
 import {randomBytes} from 'node:crypto';
 import {redirect} from 'next/navigation';
 import {requireUser} from '@/utils/supabase/server';
-import {admin,callback,env,graph,ready} from '@/lib/pilot';
+import {admin,callback,env,graph,pilotOwner} from '@/lib/pilot';
 import {decrypt} from '@/lib/crypto';
 import {AppShell} from '../../_components/AppShell';
 import {type Rule,valid} from '../../studio/model';
@@ -10,7 +10,7 @@ import {type Rule,valid} from '../../studio/model';
 async function connect(){
  'use server';
  const {user}=await requireUser();
- if(!ready())redirect('/dashboard/instagram');
+ if(!pilotOwner(user.email))redirect('/dashboard/instagram');
  const state=randomBytes(32).toString('hex');
  (await cookies()).set('ig_connect',user.id+'.'+state,{secure:true,httpOnly:true,sameSite:'lax',maxAge:600,path:'/'});
  const query=new URLSearchParams({client_id:env.META_APP_ID!,config_id:env.META_CONFIG_ID!,redirect_uri:callback(),state,response_type:'code'});
@@ -19,6 +19,7 @@ async function connect(){
 async function change(form:FormData){
  'use server';
  const {user}=await requireUser();
+ if(!pilotOwner(user.email))redirect('/dashboard/instagram');
  const db=admin();
  const table=db.from('instagram_connections');
  const action=form.get('action');
@@ -41,7 +42,7 @@ async function change(form:FormData){
 export default async function Instagram({searchParams}:{searchParams:Promise<{result?:string}>}){
  const {user,client}=await requireUser();
  const result=(await searchParams).result;
- if(!ready())return <AppShell variant="dashboard"><main className="mx-auto max-w-xl p-10"><h1 className="text-2xl font-semibold">Instagram pilot</h1><p>Live mode is off. The operator must configure the HTTPS address, database and Meta app first.</p></main></AppShell>;
+ if(!pilotOwner(user.email))return <AppShell variant="dashboard"><main className="mx-auto max-w-xl p-10"><h1 className="text-2xl font-semibold">Instagram pilot</h1><p>Live mode is off. The operator must configure the HTTPS address, database and Meta app first.</p></main></AppShell>;
  const db=admin();
  const {data:c,error}=await db.from('instagram_connections').select('*').eq('owner_id',user.id).maybeSingle();
  if(error)throw Error('Apply pilot migrations first');

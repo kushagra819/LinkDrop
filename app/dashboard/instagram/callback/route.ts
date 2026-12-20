@@ -1,6 +1,6 @@
 import {cookies} from 'next/headers';
 import {requireUser} from '@/utils/supabase/server';
-import {admin,callback,env,graph,ready} from '@/lib/pilot';
+import {admin,callback,env,graph,pilotOwner} from '@/lib/pilot';
 import {encrypt} from '@/lib/crypto';
 
 export async function GET(req:Request){
@@ -9,7 +9,7 @@ export async function GET(req:Request){
  const q=new URL(req.url).searchParams;
  const state=jar.get('ig_connect')?.value;
  jar.delete('ig_connect');
- if(!ready()||!state||state!==user.id+'.'+q.get('state')||!q.get('code'))return new Response('Restart Instagram connection',{status:400});
+ if(!pilotOwner(user.email)||!state||state!==user.id+'.'+q.get('state')||!q.get('code'))return new Response('Restart Instagram connection',{status:400});
  const back=(result:string)=>Response.redirect(env.NEXT_PUBLIC_SITE_URL+'/dashboard/instagram?result='+result,303);
  try{
   const params=new URLSearchParams({client_id:env.META_APP_ID!,client_secret:env.META_APP_SECRET!,redirect_uri:callback(),code:q.get('code')!});

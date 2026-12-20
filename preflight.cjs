@@ -17,7 +17,8 @@ function check(e){
  }
  if(!allowed)issues.push('Expected publishable or anon key');
  if(e.SUPABASE_SERVICE_ROLE_KEY||e.SCHEDULER_SECRET||e.PV_BACKUP_KEY)issues.push('Keep worker and backup credentials out of this web deployment');
- if(Object.keys(e).some(k=>k.startsWith('NEXT_PUBLIC_')&&/SECRET|PASSWORD|TOKEN|PRIVATE|SERVICE_ROLE/.test(k)&&e[k]))issues.push('Sensitive public variable name');
+ issues.push(...require('./lib/instagram-config.cjs')(e));
+ if(Object.keys(e).some(k=>k.startsWith('NEXT_PUBLIC_')&&e[k]&&(/SECRET|PASSWORD|TOKEN|PRIVATE|SERVICE_ROLE|ENCRYPTION_KEY/i.test(k)||e[k].includes('sb_secret_')||[e.META_APP_SECRET,e.ENCRYPTION_KEY,e.META_VERIFY_TOKEN].includes(e[k]))))issues.push('Sensitive public variable');
  return issues;
 }
 module.exports=check;

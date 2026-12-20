@@ -1,16 +1,19 @@
+import 'server-only';
 import {createClient} from '@supabase/supabase-js';
+import check from '../preflight.cjs';
 import {createHmac,timingSafeEqual} from 'node:crypto';
 import {type Data,evaluate,valid} from '../app/studio/model';
 
 export const env=process.env;
 export function ready(){
- return Boolean(env.INSTAGRAM_PILOT_ENABLED==='true' && env.PILOT_SUPABASE_URL && env.PILOT_SUPABASE_ANON_KEY && env.SUPABASE_SERVICE_ROLE_KEY &&
- /^\d+$/.test(env.META_APP_ID||'') && /^\d+$/.test(env.META_CONFIG_ID||'') && env.META_APP_SECRET && env.META_VERIFY_TOKEN && (env.ENCRYPTION_KEY?.length||0)>=32 &&
- /^v\d+\.\d+$/.test(env.META_GRAPH_VERSION||'') && /^https:\/\/[^/?#]+$/.test(env.NEXT_PUBLIC_SITE_URL||''));
+ return env.INSTAGRAM_PILOT_ENABLED==='true' && !check(env).length;
+}
+export function pilotOwner(email?:string){
+ return ready() && !!email && email.toLowerCase()===env.INSTAGRAM_PILOT_OWNER_EMAIL?.toLowerCase();
 }
 export function admin(){
  if(!ready())throw Error('Pilot not configured');
- return createClient(env.PILOT_SUPABASE_URL!,env.SUPABASE_SERVICE_ROLE_KEY!,{auth:{persistSession:false,autoRefreshToken:false}});
+ return createClient(env.PILOT_SUPABASE_URL!,env.INSTAGRAM_SUPABASE_SECRET_KEY!,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});
 }
 export function signed(body:Buffer,header:string,secret:string){
  const expected='sha256='+createHmac('sha256',secret).update(body).digest('hex');
