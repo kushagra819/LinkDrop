@@ -83,8 +83,13 @@ export default async function Instagram({searchParams}:{searchParams:Promise<{re
  <form action={connect}><button className="btn-primary">{c?'Reconnect':'Connect Instagram'}</button></form>
  {c&&<>
  <form method="get"><button name="result" value="check">Check Meta access</button></form>
- {checks&&<section className="space-y-2 rounded-2xl border p-5"><h2>Read-only Meta checks</h2>
- <p>Token permissions · {checks[0]}</p><p>Conversation list · {checks[1]}</p>
+ {checks&&<section className="space-y-2 rounded-2xl border p-5 break-words"><h2>Read-only Meta checks · {env.META_GRAPH_VERSION}</h2>
+ <p>Token permissions · {checks[0]}</p>
+ <p>Assigned Instagram account · {checks[2]}</p>
+ <p>App subscription · {checks[3]}</p>
+ <p>Conversation list (Instagram) · {checks[1]}</p>
+ <p>Conversation list (default) · {checks[4]}</p>
+ <p>Ellipses hide unrecognized words in permission errors. Keep trace IDs for Meta support.</p>
  <p>Read access does not guarantee permission to send a private reply.</p></section>}
  <p>{active?(open?'All commenters · '+open.name:enabled&&c.rule_id?.startsWith('send:')?'Reply test':'Capture only')+' until '+new Date(Date.parse(c.armed_at)+3600000).toISOString():'Sending is off.'}</p>
  <form action={change} className="flex gap-5"><button name="action" value="stop">Stop test</button><button name="action" value="disconnect">Remove saved connection</button></form>

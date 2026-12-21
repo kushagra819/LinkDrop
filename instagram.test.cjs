@@ -11,6 +11,20 @@ function load(file){
 }
 const model=load('app/studio/model.ts');
 const {match,signed}=load('lib/pilot.ts');
+test('diagnostics match the connected asset and filter provider errors',async()=>{
+ const {checkAccess,GraphFailure}=load('lib/pilot.ts');
+ const results=await checkAccess('neverprint','123',async(token,path,body)=>{
+  assert.equal(body,undefined);
+  if(path.startsWith('me/assigned_'))return {data:[{id:'123'}]};
+  if(path.includes('conversations?platform'))throw new GraphFailure(403,{code:200,message:'Requires pages_messaging permission for neverprint 123456',error_user_msg:'Account blocked alice@example.org',fbtrace_id:'A1234567890'});
+  return {data:[]};
+ });
+ assert.equal(results[2],'Matched');
+ assert.equal(results[4],'Available');
+ assert.match(results[1],/requires pages_messaging permission/);
+ assert.match(results[1],/Trace A1234567890/);
+ assert.doesNotMatch(results.join(' '),/neverprint|alice|example|123456 /);
+});
 test('reconnect and expired probes require a new tester comment',()=>{
  const {freshProbe}=load('lib/pilot.ts');
  const probe={probe_id:'123',probe_media:'456',probe_time:new Date(0).toISOString()};

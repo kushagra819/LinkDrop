@@ -88,10 +88,10 @@ export async function POST(req:Request){
      if(reply.id)status='Both replies accepted';
     }
    }catch(error){
-    // Only store numeric provider diagnostics, never response bodies or tokens.
+    // Store only the classified status, approved vocabulary and Meta trace ID.
     if(error instanceof GraphFailure){
      if(error.denied)status=status==='Delivery unconfirmed'?'Private reply denied':'Private reply accepted · public reply denied';
-     status+=' · '+error.message;
+     status+=' · '+[error.message,error.diagnostic].filter(Boolean).join(' · ');
     }
     else if(error instanceof Error&&error.name==='TimeoutError')status+=' · timeout';
    }
