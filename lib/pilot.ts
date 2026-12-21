@@ -11,6 +11,12 @@ export function ready(){
 export function pilotOwner(email?:string){
  return ready() && !!email && email.toLowerCase()===env.INSTAGRAM_PILOT_OWNER_EMAIL?.toLowerCase();
 }
+export function canConnect(user:{email?:string;email_confirmed_at?:string;is_anonymous?:boolean}){
+ return ready() && !user.is_anonymous && !!user.email && !!user.email_confirmed_at &&
+  (pilotOwner(user.email)||env.INSTAGRAM_CLIENT_ONBOARDING==='true');
+}
+export function continuous(key?:string|null){return !!key?.startsWith('continuous:')}
+export function audience(key?:string|null){return continuous(key)||!!key?.startsWith('audience:')}
 export function admin(){
  if(!ready())throw Error('Pilot not configured');
  return createClient(env.PILOT_SUPABASE_URL!,env.INSTAGRAM_SUPABASE_SECRET_KEY!,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});
@@ -98,17 +104,17 @@ export async function checkAccess(token:string,id:string,request=graph){
 export type Connection={instagram_id:string;tester_id:string;media_id:string;armed_at:string;expires_at:string;rule_id:string;revision:number};
 export type Comment={id:string;text:string;from:{id:string;username:string};media:{id:string;media_product_type:string};parent_id?:string};
 // Bind ongoing consent to the exact saved rule, independent of inbox revision changes.
-export function audienceKey(rule:Rule){
- return 'audience:'+createHash('sha256').update(JSON.stringify(rule)).digest('hex')+':'+rule.id;
+export function audienceKey(rule:Rule,persistent=false){
+ return (persistent?'continuous:':'audience:')+createHash('sha256').update(JSON.stringify(rule)).digest('hex')+':'+rule.id;
 }
 export function audienceRule(data:Data,key:string){
  if(!valid(data)||data.sample)return;
  return data.rules.find(r=>r.mode==='Exact'&&r.keywords.trim()&&r.status==='Active'&&!r.gate&&!r.steps?.length&&
-  (r.trigger==='Reel comment'||r.trigger==='Post comment')&&audienceKey(r)===key);
+  (r.trigger==='Reel comment'||r.trigger==='Post comment')&&audienceKey(r,continuous(key))===key);
 }
 export function match(c:Connection,entry:string,event:Comment,studio:Data,revision:number,now:number){
- const open=c.rule_id?.startsWith('audience:');
- if(!c.armed_at||!(Date.parse(c.armed_at)<=now&&now-Date.parse(c.armed_at)<3600000)||
+ const open=audience(c.rule_id);
+ if(!c.armed_at||!(Date.parse(c.armed_at)<=now&&(continuous(c.rule_id)||now-Date.parse(c.armed_at)<3600000))||
  !(Date.parse(c.expires_at)>now)||(!open&&c.revision!==revision)||c.instagram_id!==entry||
  !/^\d+$/.test(event.from?.id)||(!open&&(!c.tester_id||event.from.id!==c.tester_id))||event.from.id===entry||event.parent_id||
  !c.media_id||event.media?.id!==c.media_id||!/^\d+$/.test(event.id)||typeof event.text!=='string'||

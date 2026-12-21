@@ -27,7 +27,7 @@ export default function Page() {
         </section>
         <section>
           <h2 className="mb-2 text-xl font-semibold">Retention and requests</h2>
-          <p className="leading-7">Workspace records remain until erased or removed. The current pilot limits token use to 24 hours. Expiry does not delete the saved connection. Delivery receipts, account records, logs, audit history, backups and exports can remain after workspace erasure. Contact us to request access, correction or deletion. See the deletion instructions below.</p>
+          <p className="leading-7">Workspace records remain until erased or removed. Token use ends at the authorization expiry shown in Instagram settings. Expiry does not delete the saved connection. Delivery receipts, account records, logs, audit history, backups and exports can remain after workspace erasure. Contact us to request access, correction or deletion. See the deletion instructions below.</p>
         </section>
         <section>
           <h2 className="mb-2 text-xl font-semibold">Contact LinkDrop</h2>

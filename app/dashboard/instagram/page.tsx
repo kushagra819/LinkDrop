@@ -2,7 +2,7 @@ import {cookies} from 'next/headers';
 import {randomBytes} from 'node:crypto';
 import {redirect} from 'next/navigation';
 import {requireUser} from '@/utils/supabase/server';
-import {admin,audienceKey,audienceRule,callback,env,graph,pilotOwner,checkAccess,freshProbe,probeWindow} from '@/lib/pilot';
+import {admin,audience,continuous,audienceKey,audienceRule,callback,env,graph,canConnect,checkAccess,freshProbe,probeWindow} from '@/lib/pilot';
 import {decrypt} from '@/lib/crypto';
 import {AppShell} from '../../_components/AppShell';
 import {type Rule,valid} from '../../studio/model';
@@ -10,7 +10,7 @@ import {type Rule,valid} from '../../studio/model';
 async function connect(){
  'use server';
  const {user}=await requireUser();
- if(!pilotOwner(user.email))redirect('/dashboard/instagram');
+ if(!canConnect(user))redirect('/dashboard/instagram');
  const state=randomBytes(32).toString('hex');
  (await cookies()).set('ig_connect',user.id+'.'+state,{secure:true,httpOnly:true,sameSite:'lax',maxAge:600,path:'/'});
  const query=new URLSearchParams({client_id:env.META_APP_ID!,config_id:env.META_CONFIG_ID!,redirect_uri:callback(),state,response_type:'code'});
@@ -19,7 +19,7 @@ async function connect(){
 async function change(form:FormData){
  'use server';
  const {user}=await requireUser();
- if(!pilotOwner(user.email))redirect('/dashboard/instagram');
+ if(!canConnect(user))redirect('/dashboard/instagram');
  const db=admin();
  const table=db.from('instagram_connections');
  const action=form.get('action');
@@ -37,13 +37,13 @@ async function change(form:FormData){
   if(env.INSTAGRAM_PILOT_SEND!=='true'||form.get('publicConfirm')!=='on'||!/^\d+$/.test(media))redirect(fail);
   const {data:w}=await db.from('workspaces').select('studio,revision').eq('owner_id',user.id).eq('revision',revision).maybeSingle();
   const selected=w&&valid(w.studio)&&w.studio.rules.find((r:Rule)=>r.id===rule);
-  if(!selected||!audienceRule(w.studio,audienceKey(selected)))redirect(fail);
+  if(!selected||!audienceRule(w.studio,audienceKey(selected,true)))redirect(fail);
   const {data:c}=await db.from('instagram_connections').select('*').eq('owner_id',user.id).eq('instagram_id',String(form.get('account'))).maybeSingle();
   if(!c||Date.parse(c.expires_at)<=Date.now())redirect(fail);
   const list=await graph(decrypt(c.ciphertext),c.instagram_id+'/media?fields=id,caption,media_product_type&limit=20').catch(()=>null);
   const kind=selected.trigger==='Reel comment'?'REELS':'FEED';
   if(!list?.data?.some((p:{id:string;media_product_type:string})=>p.id===media&&p.media_product_type===kind))redirect(fail);
-  const saved=await table.update({tester_id:null,media_id:media,rule_id:audienceKey(selected),revision,armed_at:new Date().toISOString()})
+  const saved=await table.update({tester_id:null,media_id:media,rule_id:audienceKey(selected,true),revision,armed_at:new Date().toISOString()})
    .eq('owner_id',user.id).eq('instagram_id',c.instagram_id).select('owner_id').single();
   redirect(saved.error?fail:'/dashboard/instagram');
  }
@@ -58,7 +58,7 @@ async function change(form:FormData){
 export default async function Instagram({searchParams}:{searchParams:Promise<{result?:string}>}){
  const {user,client}=await requireUser();
  const result=(await searchParams).result;
- if(!pilotOwner(user.email))return <AppShell variant="dashboard"><main className="mx-auto max-w-xl p-10"><h1 className="text-2xl font-semibold">Instagram pilot</h1><p>Live mode is off. The operator must configure the HTTPS address, database and Meta app first.</p></main></AppShell>;
+ if(!canConnect(user))return <AppShell variant="dashboard"><main className="mx-auto max-w-xl p-10"><h1 className="text-2xl font-semibold">Instagram connection</h1><p>Live mode is off. The operator must configure the HTTPS address, database and Meta app first.</p></main></AppShell>;
  const db=admin();
  const {data:c,error}=await db.from('instagram_connections').select('*').eq('owner_id',user.id).maybeSingle();
  if(error)throw Error('Apply pilot migrations first');
@@ -71,15 +71,17 @@ export default async function Instagram({searchParams}:{searchParams:Promise<{re
  const now=new Date().getTime();
  const fresh=c&&freshProbe(c,now);
  const checks=c&&result==='check'?await checkAccess(decrypt(c.ciphertext),c.instagram_id).catch(()=>null):null;
- const open=enabled&&c?.rule_id?.startsWith('audience:')&&w&&audienceRule(w.studio,c.rule_id);
- const active=c?.armed_at&&Date.parse(c.armed_at)+3600000>now&&(open||c.revision===w?.revision)&&Date.parse(c.expires_at)>now;
+ const open=enabled&&audience(c?.rule_id)&&w&&audienceRule(w.studio,c.rule_id);
+ const active=c?.armed_at&&(continuous(c.rule_id)||Date.parse(c.armed_at)+3600000>now)&&(audience(c.rule_id)?open:c.revision===w?.revision)&&Date.parse(c.expires_at)>now;
  return <AppShell variant="dashboard"><main className="mx-auto max-w-xl space-y-6 px-6 py-12">
- <h1 className="text-3xl font-semibold">Instagram pilot</h1>
+ <h1 className="text-3xl font-semibold">Instagram connection</h1>
  {result==='failed'&&<p role="alert">Request failed. Check the selected account, media, active rule and permissions.</p>}
  {result==='save-error'&&<p role="alert">Could not save the test. Refresh and try again.</p>}
  {result==='probe'&&<p role="alert">Tester or media did not match a recent comment on an active connection. Check the latest sender and reel below.</p>}
- <p>{c?'@'+c.username+' · Pilot authorization ends '+new Date(c.expires_at).toISOString():'No connected account'}</p>
- <p>Select exactly one Instagram Business or Creator profile in Meta.</p>
+ <p>{c?'@'+c.username+' · Authorization ends '+new Date(c.expires_at).toISOString():'No connected account'}</p>
+ <p>Connect one Instagram Business or Creator profile to your workspace. Then save an active exact keyword rule, select its post or reel and enable replies. Reconnecting stops any active automation.</p>
+ {result==='linked'&&<p role="alert">This profile is already connected to another workspace.</p>}
+ <p>Choose exactly one profile in Meta.</p>
  <form action={connect}><button className="btn-primary">{c?'Reconnect':'Connect Instagram'}</button></form>
  {c&&<>
  <form method="get"><button name="result" value="check">Check Meta access</button></form>
@@ -91,14 +93,14 @@ export default async function Instagram({searchParams}:{searchParams:Promise<{re
  <p>Conversation list (default) · {checks[4]}</p>
  <p>Ellipses hide unrecognized words in permission errors. Keep trace IDs for Meta support.</p>
  <p>Read access does not guarantee permission to send a private reply.</p></section>}
- <p>{active?(open?'All commenters · '+open.name:enabled&&c.rule_id?.startsWith('send:')?'Reply test':'Capture only')+' until '+new Date(Date.parse(c.armed_at)+3600000).toISOString():'Sending is off.'}</p>
- <form action={change} className="flex gap-5"><button name="action" value="stop">Stop test</button><button name="action" value="disconnect">Remove saved connection</button></form>
+ <p>{active?(open?'All commenters · '+open.name:enabled&&c.rule_id?.startsWith('send:')?'Reply test':'Capture only')+' until '+new Date(continuous(c.rule_id)?Date.parse(c.expires_at):Math.min(Date.parse(c.expires_at),Date.parse(c.armed_at)+3600000)).toISOString():'Sending is off.'}</p>
+ <form action={change} className="flex gap-5"><button name="action" value="stop">Stop automation</button><button name="action" value="disconnect">Remove saved connection</button></form>
  {enabled&&rules.some(r=>r.mode==='Exact')&&posts.length>0&&<form action={change} className="grid gap-4 rounded-2xl border p-5">
  <h2 className="text-xl font-semibold">All commenters</h2>
  <input type="hidden" name="revision" value={w?.revision}/><input type="hidden" name="account" value={c.instagram_id}/>
  <label>Selected post or reel<select className="apple-input" name="media" required>{posts.filter(p=>['FEED','REELS'].includes(p.media_product_type)).map(p=><option key={p.id} value={p.id}>{p.media_product_type} · {p.caption?.slice(0,50)||p.id}</option>)}</select></label>
  <label>Exact keyword automation<select name="rule" className="apple-input">{rules.filter(r=>r.mode==='Exact').map(r=><option key={r.id} value={r.id}>{r.name} · {r.keywords}</option>)}</select></label>
- <label><input required type="checkbox" name="publicConfirm"/> Send the configured DM and optional public reply once per matching account for one hour. Editing the rule stops replies.</label>
+ <label><input required type="checkbox" name="publicConfirm"/> Send the configured DM and optional public reply once per matching account per activation. Replies continue until you stop, change the rule or authorization expires. Starting again replaces the previous activation.</label>
  <button className="btn-primary" name="action" value="audience">Enable replies for all commenters</button></form>}
  <h2 className="text-xl font-semibold">Single tester</h2>
  <p>With testing stopped, comment LINKDROP TEST from your second account on the selected post or reel. Refresh and start within 10 minutes. Reconnecting clears the tester match.</p>

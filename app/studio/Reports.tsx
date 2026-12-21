@@ -24,7 +24,7 @@ export function Reports({data,now}:Pick<Props,'data'|'now'>){
  <div className="tools"><select aria-label="Reporting period" value={days} onChange={e=>period(+e.target.value)}>{[7,14,30,90].map(n=><option value={n} key={n}>Last {n} days</option>)}</select>
  <select aria-label="Campaign" value={id} onChange={e=>filter(e.target.value)}><option value="">All automations</option>{data.rules.map(r=><option key={r.id} value={r.id}>{r.name}</option>)}</select>
  <button disabled={!current.tests} onClick={()=>download('campaigns-'+localDate(now),[['Campaign','Tests','Sent','Clicks','Click rate (%)','Waiting','Skipped','People'],...current.campaigns.map(c=>[c.name,c.tests,c.sent,c.clicks,c.rate,c.waiting,c.skipped,c.unique])])}><Download/>Export report</button></div>
- {!data.sample&&<><article><h2>Instagram pilot</h2><p>{live.comments} matched comments · {live.contacts} contacts · {live.captured} capture only · {live.accepted} private replies accepted by Meta</p><small>Based on retained inbox records. Acceptance does not confirm delivery. Refresh after testing.</small></article><h2>Simulation results</h2></>}
+ {!data.sample&&<><article><h2>Instagram activity</h2><p>{live.comments} matched comments · {live.contacts} contacts · {live.captured} capture only · {live.accepted} private replies accepted by Meta</p><small>Based on retained inbox records. Acceptance does not confirm delivery. Refreshes every minute while visible.</small></article><h2>Simulation results</h2></>}
  <div className="stats">{metrics.map(([k,label])=>{
  const diff=+(current[k]-prior[k]).toFixed(1);
  return <article key={k}><div>{label}</div><strong>{current[k]}{k==='rate'?'%':''}</strong><p>{diff>0?'+':''}{diff}{k==='rate'?' pp':''} vs previous {days} days</p></article>

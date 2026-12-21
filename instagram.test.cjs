@@ -93,6 +93,12 @@ test('Instagram pilot uses a server-only secret and restricts account operations
  assert.ok(pilot.ready());
  assert.ok(pilot.pilotOwner('Owner@example.org'));
  assert.ok(!pilot.pilotOwner('someone@example.org'));
+ const client={email:'someone@example.org',email_confirmed_at:'confirmed'};
+ assert.equal(pilot.canConnect(client),false);
+ pilot.env={...e,INSTAGRAM_CLIENT_ONBOARDING:'true'};
+ assert.ok(pilot.canConnect(client));
+ assert.equal(pilot.canConnect({...client,is_anonymous:true}),false);
+ assert.equal(pilot.canConnect({email:client.email}),false);
  for(const change of [{CONTEXT:'deploy-preview'},{INSTAGRAM_SUPABASE_SECRET_KEY:e.PILOT_SUPABASE_ANON_KEY},{INSTAGRAM_SUPABASE_SECRET_KEY:''},{SUPABASE_SERVICE_ROLE_KEY:'legacy'},{SCHEDULER_SECRET:'worker'},{NEXT_PUBLIC_KEY:e.INSTAGRAM_SUPABASE_SECRET_KEY},{META_VERIFY_TOKEN:e.ENCRYPTION_KEY},{PILOT_SUPABASE_URL:'https://example.invalid'},{INSTAGRAM_PILOT_OWNER_EMAIL:''}]){
   pilot.env={...e,...change};
   assert.equal(pilot.ready(),false);
@@ -133,6 +139,11 @@ test('all commenters share an exact rule but each sender gets only one reply per
  assert.ok(run(next,{id:'224',from:{id:'457',username:'second'}}));
  for(const e of [{from:{id:'123'}},{from:{}},{parent_id:'1'},{media:{...event.media,id:'888'}},{text:'LDTEST42 extra'}])assert.equal(run(data,e),undefined);
  assert.equal(run(data,{},now+3600000),undefined);
+ c.rule_id=audienceKey(rule,true);
+ assert.ok(run(data,{},now+3600001));
+ assert.equal(run(next,{id:'225'},now+3600001),undefined);
+ assert.equal(run(data,{},now+7200000),undefined);
+ assert.equal(match(c,'999',event,data,9,now),undefined);
  rule.message='changed';
  assert.equal(run(data),undefined);
  rule.mode='Any';
@@ -146,7 +157,7 @@ test('webhook handles multiple commenters, retries and private reply rejection i
  const studio={...model.sampleData(now),sample:false};
  const rule=studio.rules.find(r=>r.id==='book');
  Object.assign(rule,{mode:'Exact',keywords:'LDTEST42'});
- const connection={owner_id:'owner',instagram_id:'123',media_id:'789',rule_id:pilot.audienceKey(rule),armed_at:new Date(now-500).toISOString(),expires_at:new Date(now+3600000).toISOString()};
+ const connection={owner_id:'owner',instagram_id:'123',media_id:'789',rule_id:pilot.audienceKey(rule,true),armed_at:new Date(now-7200000).toISOString(),expires_at:new Date(now+3600000).toISOString()};
  const workspace={owner_id:'owner',studio,revision:8};
  const receipts=new Map(),calls=[];
  function from(name){

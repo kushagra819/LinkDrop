@@ -1,6 +1,6 @@
 import {cookies} from 'next/headers';
 import {requireUser} from '@/utils/supabase/server';
-import {admin,callback,env,graph,pilotOwner} from '@/lib/pilot';
+import {admin,callback,env,graph,canConnect} from '@/lib/pilot';
 import {encrypt} from '@/lib/crypto';
 
 export async function GET(req:Request){
@@ -9,7 +9,7 @@ export async function GET(req:Request){
  const q=new URL(req.url).searchParams;
  const state=jar.get('ig_connect')?.value;
  jar.delete('ig_connect');
- if(!pilotOwner(user.email)||!state||state!==user.id+'.'+q.get('state')||!q.get('code'))return new Response('Restart Instagram connection',{status:400});
+ if(!canConnect(user)||!state||state!==user.id+'.'+q.get('state')||!q.get('code'))return new Response('Restart Instagram connection',{status:400});
  const back=(result:string)=>Response.redirect(env.NEXT_PUBLIC_SITE_URL+'/dashboard/instagram?result='+result,303);
  try{
   const params=new URLSearchParams({client_id:env.META_APP_ID!,client_secret:env.META_APP_SECRET!,redirect_uri:callback(),code:q.get('code')!});
@@ -24,8 +24,8 @@ export async function GET(req:Request){
   if(!/^\d+$/.test(id)||!profile.username)return back('failed');
   const db=admin();
   const saved=await db.from('instagram_connections').upsert({owner_id:user.id,instagram_id:id,username:profile.username,
-   ciphertext:encrypt(access_token),expires_at:new Date(Date.now()+Math.min(expires_in>0?expires_in:86400,86400)*1000).toISOString(),probe_id:null,probe_media:null,probe_time:null,armed_at:null,rule_id:null,media_id:null,tester_id:null,revision:null},{onConflict:'owner_id'});
-  if(saved.error)return back('failed');
+   ciphertext:encrypt(access_token),expires_at:new Date(Date.now()+(Number.isFinite(expires_in)&&expires_in>0?expires_in:86400)*1000).toISOString(),probe_id:null,probe_media:null,probe_time:null,armed_at:null,rule_id:null,media_id:null,tester_id:null,revision:null},{onConflict:'owner_id'});
+  if(saved.error)return back(saved.error.code==='23505'?'linked':'failed');
   const subscription=await graph(access_token,id+'/subscribed_apps?subscribed_fields=comments',{});
   return back(subscription.success?'connected':'failed');
  }catch{return back('failed')}

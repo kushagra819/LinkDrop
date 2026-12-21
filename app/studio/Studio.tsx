@@ -1,4 +1,6 @@
 'use client';
+import {useRouter} from 'next/navigation';
+import {instagramReport} from './instagramEvents';
 import {Privacy} from './Privacy';
 import {Admin} from './Admin';
 import {ShieldCheck} from 'lucide-react';
@@ -44,6 +46,8 @@ function Workspace({initialTab='Overview',role:assigned='Owner',owner='local',in
   }catch{return {data:sampleData(Date.now()),revision,raw:null,blocked:true}}
  });
  const {data}=state;
+ const router=useRouter();
+ const live=instagramReport(data,0,Number.MAX_SAFE_INTEGER,'');
  const [preview,simulate]=useState<Role>('Owner');
  const role=initial?assigned:preview;
  const writable=role!=='Viewer';
@@ -58,6 +62,15 @@ function Workspace({initialTab='Overview',role:assigned='Owner',owner='local',in
  const [due,dueOnly]=useState(false);
  const [focus,select]=useState('');
  const [busy,wait]=useState(false);
+ const watch=!!initial&&!modal&&!busy&&['Overview','Contacts','Inbox','Analytics'].includes(tab);
+ useEffect(()=>{
+  if(!watch)return;
+  function refresh(){if(document.visibilityState==='visible')router.refresh()}
+  const interval=setInterval(refresh,60000);
+  document.addEventListener('visibilitychange',refresh);
+  return ()=>{clearInterval(interval);document.removeEventListener('visibilitychange',refresh)};
+ },[watch,router]);
+ if(watch&&initial&&revision>state.revision)setState({data:initial,revision,raw:null,blocked:false});
  const [error,fail]=useState('');
  const [toast,notify]=useState('');
  useEffect(()=>{const timer=setTimeout(()=>notify(''),3500);return ()=>clearTimeout(timer)},[toast]);
@@ -134,13 +147,17 @@ function Workspace({initialTab='Overview',role:assigned='Owner',owner='local',in
  <div className="identity"><Link href="/"><LinkDropLogo/></Link><button className="mobileMenu" aria-label="Toggle navigation" aria-expanded={expanded} aria-controls="studio-nav" onClick={()=>expand(!expanded)}>{expanded?<X/>:<Menu/>}</button></div>
  <button className="business" onClick={setup}><span className="avatar">{(data.profile.name||'P').slice(0,1)}</span><span><b>{data.profile.name||'New workspace'}</b><small>{data.sample?'Sample business':data.profile.industry}</small></span><ChevronRight/></button>
  <nav id="studio-nav" className={expanded?"expanded":""}>{menu.map(([name,Icon])=><button key={name} aria-current={tab===name?'page':undefined} onClick={()=>go(name)}><Icon/>{name}{name==="Notifications"&&unread>0&&<span className="count">{unread}</span>}</button>)}</nav>
- <div className="sideEnd"><FlaskConical/><b>Simulation mode</b><p>Live sends are off</p></div>
+ <div className="sideEnd"><FlaskConical/><b>{initial?'Workspace':'Simulation mode'}</b><p>{initial?'Check sending status in Instagram settings':'Live sends are off'}</p></div>
  </aside>
  <div className="work" inert={busy}>
- <div className="top"><span>{initial?'Private pilot':'Local workspace'} <ChevronRight/> <b>{data.profile.name||'Workspace'}</b></span><div><ThemeToggle/>{account||<Link href="/">Exit preview</Link>}</div></div>
+ <div className="top"><span>{initial?'LinkDrop':'Local workspace'} <ChevronRight/> <b>{data.profile.name||'Workspace'}</b></span><div><ThemeToggle/>{account||<Link href="/">Exit preview</Link>}</div></div>
  <main>
- <header><div><h1>{tab}</h1><p>{caption[tab]??(tab==='Inbox'?'Manage simulated conversations and handoffs.':tab==='Templates'?'Start with a sequence or reuse a saved automation.':tab==='Overview'?'Track campaign activity and recent conversations.':isCRM?'Manage conversations, leads and follow-ups.':tab==='Automations'?'Create rules and test customer journeys.':'Manage your business profile and data.')}</p></div>
+ <header><div><h1>{tab}</h1><p>{caption[tab]??(tab==='Inbox'?'Review comments and manage handoffs.':tab==='Templates'?'Start with a sequence or reuse a saved automation.':tab==='Overview'?'Track campaign activity and recent conversations.':isCRM?'Manage conversations, leads and follow-ups.':tab==='Automations'?'Create rules and test customer journeys.':'Manage your business profile and data.')}</p></div>
  {writable&&!caption[tab]&&tab!=='Settings'&&<button className="primary" onClick={isCRM?()=>person(blankPerson()):create}><Plus/>{isCRM?'Add contact':'New automation'}</button>}</header>
+ {initial&&tab==='Overview'&&<article><h2>Instagram activity</h2>
+ <p>{live.comments} matched comments · {live.contacts} contacts · {live.accepted} DMs accepted by Meta</p>
+ <small>Retained history · Refreshes every minute while visible</small>
+ {role==='Owner'&&<p><Link href="/dashboard/instagram">Connect Instagram or manage replies →</Link></p>}</article>}
  {state.blocked&&<p role="alert">Browser storage unavailable. This preview is read-only.</p>}
  {!modal&&alert}
  {settings&&first&&tab==='Overview'&&<div className="welcome"><div><b>{data.sample?'Sample workspace':'Welcome to LinkDrop'}</b><p>{data.sample?'Explore Studio Olive or start with your own business.':'Set up your business to get a starter automation.'}</p></div><button onClick={setup}>Set up workspace <ArrowRight/></button></div>}

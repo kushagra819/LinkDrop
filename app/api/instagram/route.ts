@@ -1,4 +1,4 @@
-import {GraphFailure,admin,audienceRule,env,ready,signed,graph,match} from '@/lib/pilot';
+import {GraphFailure,admin,audience,continuous,audienceRule,env,ready,signed,graph,match} from '@/lib/pilot';
 import {decrypt} from '@/lib/crypto';
 import {captureComment} from '@/app/studio/instagramEvents';
 import {type Data,valid} from '@/app/studio/model';
@@ -22,7 +22,7 @@ export async function POST(req:Request){
   const {data:c,error}=await db.from('instagram_connections').select('*').eq('instagram_id',entry.id).maybeSingle();
   if(error)return new Response(null,{status:503});
   if(!c)continue;
-  if(!c.armed_at||Date.parse(c.armed_at)+3600000<=Date.now()){
+  if(!c.armed_at||!continuous(c.rule_id)&&Date.parse(c.armed_at)+3600000<=Date.now()){
    for(const change of entry.changes){
     const v=change?.value;
     if(change?.field==='comments'&&v?.text==='LINKDROP TEST'&&/^\d+$/.test(v.from?.id)&&/^\d+$/.test(v.media?.id)&&v.from.id!==entry.id){
@@ -31,7 +31,7 @@ export async function POST(req:Request){
    }
    continue;
   }
-  const open=c.rule_id?.startsWith('audience:');
+  const open=audience(c.rule_id);
   const send=env.INSTAGRAM_PILOT_SEND==='true'&&(open||c.rule_id?.startsWith('send:'));
   if(!send&&!c.rule_id?.startsWith('capture:'))continue;
   const load=()=>db.from('workspaces').select('studio,revision').eq('owner_id',c.owner_id).maybeSingle();
@@ -71,7 +71,7 @@ export async function POST(req:Request){
    const connection=db.from('instagram_connections');
    const armed=await (open?connection.select('owner_id'):connection.update({armed_at:null}).select('owner_id'))
     .eq('owner_id',c.owner_id).eq('instagram_id',entry.id).eq('armed_at',c.armed_at).eq('rule_id',c.rule_id)
-    .gt('expires_at',new Date().toISOString()).gt('armed_at',new Date(Date.now()-3600000).toISOString()).maybeSingle();
+    .gt('expires_at',new Date().toISOString()).gt('armed_at',new Date(continuous(c.rule_id)?0:Date.now()-3600000).toISOString()).maybeSingle();
    if(!send||!armed.data){
     await log(send?'Stopped before sending':'Capture only');
     break;
