@@ -1,4 +1,4 @@
-import {GraphFailure,admin,audience,continuous,audienceRule,env,ready,signed,graph,match} from '@/lib/pilot';
+import {GraphFailure,admin,audience,grants,audienceRule,env,ready,signed,graph,match} from '@/lib/pilot';
 import {decrypt} from '@/lib/crypto';
 import {captureComment} from '@/app/studio/instagramEvents';
 import {type Data,valid} from '@/app/studio/model';
@@ -19,10 +19,11 @@ export async function POST(req:Request){
  const db=admin();
  for(const entry of payload.entry){
   if(!/^\d+$/.test(entry?.id)||!Array.isArray(entry.changes))continue;
-  const {data:c,error}=await db.from('instagram_connections').select('*').eq('instagram_id',entry.id).maybeSingle();
+  const {data:row,error}=await db.from('instagram_connections').select('*').eq('instagram_id',entry.id).maybeSingle();
   if(error)return new Response(null,{status:503});
-  if(!c)continue;
-  if(!c.armed_at||!continuous(c.rule_id)&&Date.parse(c.armed_at)+3600000<=Date.now()){
+  if(!row)continue;
+  const uploads=grants(row);
+  if(!row.armed_at||!uploads.length&&Date.parse(row.armed_at)+3600000<=Date.now()){
    for(const change of entry.changes){
     const v=change?.value;
     if(change?.field==='comments'&&v?.text==='LINKDROP TEST'&&/^\d+$/.test(v.from?.id)&&/^\d+$/.test(v.media?.id)&&v.from.id!==entry.id){
@@ -31,12 +32,15 @@ export async function POST(req:Request){
    }
    continue;
   }
-  const open=audience(c.rule_id);
-  const send=env.INSTAGRAM_PILOT_SEND==='true'&&(open||c.rule_id?.startsWith('send:'));
-  if(!send&&!c.rule_id?.startsWith('capture:'))continue;
-  const load=()=>db.from('workspaces').select('studio,revision').eq('owner_id',c.owner_id).maybeSingle();
+  const open=uploads.length>0||audience(row.rule_id);
+  const send=env.INSTAGRAM_PILOT_SEND==='true'&&(open||row.rule_id?.startsWith('send:'));
+  if(!send&&!row.rule_id?.startsWith('capture:'))continue;
+  const load=()=>db.from('workspaces').select('studio,revision').eq('owner_id',row.owner_id).maybeSingle();
   for(const change of entry.changes){
    if(change?.field!=='comments'||!change.value)continue;
+   const grant=uploads.find(g=>g.media_id===change.value.media?.id);
+   if(uploads.length&&!grant)continue;
+   const c=grant?{...row,...grant}:row;
    const id=change.value.id;
    let plan:ReturnType<typeof match>;
    let claimed=false;
@@ -70,10 +74,11 @@ export async function POST(req:Request){
    }
    const connection=db.from('instagram_connections');
    const armed=await (open?connection.select('owner_id'):connection.update({armed_at:null}).select('owner_id'))
-    .eq('owner_id',c.owner_id).eq('instagram_id',entry.id).eq('armed_at',c.armed_at).eq('rule_id',c.rule_id)
-    .gt('expires_at',new Date().toISOString()).gt('armed_at',new Date(continuous(c.rule_id)?0:Date.now()-3600000).toISOString()).maybeSingle();
+    .eq('owner_id',c.owner_id).eq('instagram_id',entry.id).eq('armed_at',row.armed_at)
+    .gt('expires_at',new Date().toISOString()).gt('armed_at',new Date(uploads.length?0:Date.now()-3600000).toISOString()).maybeSingle();
    if(!send||!armed.data){
     await log(send?'Stopped before sending':'Capture only');
+    if(open)continue;
     break;
    }
    let status='Delivery unconfirmed';

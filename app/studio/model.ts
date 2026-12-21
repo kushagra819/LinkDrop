@@ -88,7 +88,7 @@ export function valid(data:Data){
 export const kinds=['Message','Ask','Email','Phone','Branch','Tag','Stage','Delay','Handoff'] as const;
 export type Step={id:string;kind:typeof kinds[number];value:string;otherwise?:string};
 type Pending={rule:string;steps:Step[];index:number;answer:string;due?:number};
-export type Thread={id:string;unread:boolean;closed:boolean;pending?:Pending;messages:{side:'in'|'out'|'note';text:string;time:number;instagram?:{comment:string;rule:string;status:string}}[]};
+export type Thread={id:string;unread:boolean;closed:boolean;pending?:Pending;messages:{side:'in'|'out'|'note';text:string;time:number;instagram?:{media?:string;comment:string;rule:string;status:string}}[]};
 
 export function flowError(steps:Step[]){
  if(!Array.isArray(steps)||steps.length>30)return 'Use at most 30 steps.';
@@ -113,7 +113,7 @@ function validThreads(d:Data){
  return Array.isArray(d.threads??[])&&(d.threads||[]).every(t=>d.people.some(p=>p.id===t.id)&&
  typeof t.closed==='boolean'&&typeof t.unread==='boolean'&&Array.isArray(t.messages)&&
  t.messages.every(m=>['in','out','note'].includes(m.side)&&typeof m.text==='string'&&Number.isFinite(m.time)&&
- (m.instagram===undefined||!!m.instagram&&m.side==='in'&&typeof m.instagram.status==='string'&&typeof m.instagram.rule==='string'&&typeof m.instagram.comment==='string'))&&
+ (m.instagram===undefined||!!m.instagram&&m.side==='in'&&(m.instagram.media===undefined||typeof m.instagram.media==='string')&&typeof m.instagram.status==='string'&&typeof m.instagram.rule==='string'&&typeof m.instagram.comment==='string'))&&
  (!t.pending||(!flowError(t.pending.steps)&&Number.isInteger(t.pending.index)&&t.pending.index>=0&&t.pending.index<t.pending.steps.length&&
  typeof t.pending.rule==='string'&&typeof t.pending.answer==='string'&&(t.pending.due===undefined||Number.isFinite(t.pending.due)))));
 }

@@ -1,6 +1,6 @@
 import {blankPerson,parts,threadFor,type Data,type Thread} from './model';
 
-export function captureComment(data:Data,account:string,event:{id:string;text:string;from:{id:string;username?:string}},rule:string,time:number,status:string):Data{
+export function captureComment(data:Data,account:string,event:{id:string;media?:{id:string};text:string;from:{id:string;username?:string}},rule:string,time:number,status:string):Data{
  const id='ig-'+account+'-'+event.from.id;
  if(data.threads?.some(t=>t.messages.some(m=>m.instagram?.comment===event.id)))return data;
  const old=data.people.find(p=>p.id===id);
@@ -9,7 +9,7 @@ export function captureComment(data:Data,account:string,event:{id:string;text:st
  const person={...(old||{...blankPerson(),id,name:handle}),handle,updated:time,tags:parts([old?.tags,'Instagram',tag].filter(Boolean).join(',')).join(', ')};
  const prior=threadFor(data,id);
  const thread:Thread={...prior,closed:false,unread:true,messages:[...prior.messages,
-  {side:'in',text:event.text,time,instagram:{comment:event.id,rule,status}}]};
+  {side:'in',text:event.text,time,instagram:{comment:event.id,rule,status,...(event.media?{media:event.media.id}:{})}}]};
  return {...data,people:[person,...data.people.filter(p=>p.id!==id)],threads:[thread,...(data.threads||[]).filter(t=>t.id!==id)]};
 }
 

@@ -102,6 +102,25 @@ export async function checkAccess(token:string,id:string,request=graph){
  ]);
 }
 export type Connection={instagram_id:string;tester_id:string;media_id:string;armed_at:string;expires_at:string;rule_id:string;revision:number};
+// The server-only rule_id text column also accepts a versioned set of
+// per-upload grants. Legacy single grants retain their original start time.
+export type Grant=Pick<Connection,'media_id'|'armed_at'|'rule_id'>;
+export function grants(row:Grant|null):Grant[]{
+ if(!row?.armed_at||!row.rule_id)return [];
+ if(continuous(row.rule_id))return [{media_id:row.media_id,rule_id:row.rule_id,armed_at:row.armed_at}];
+ if(!row.rule_id.startsWith('uploads:v1:'))return [];
+ try{
+  const list=JSON.parse(row.rule_id.slice('uploads:v1:'.length));
+  if(Array.isArray(list)&&list.every(g=>/^\d+$/.test(g?.media_id)&&continuous(g.rule_id)&&Number.isFinite(Date.parse(g.armed_at)))&&
+     new Set(list.map(g=>g.media_id)).size===list.length)return list;
+ }catch{}
+ return [];
+}
+export function grantUpdate(list:Grant[],previous:string|null){
+ // armed_at doubles as an optimistic concurrency token for the whole set.
+ const stamp=new Date(Math.max(Date.now(),previous?Date.parse(previous)+1:0)).toISOString();
+ return {armed_at:list.length?stamp:null,rule_id:list.length?'uploads:v1:'+JSON.stringify(list):null,media_id:null,tester_id:null,revision:null};
+}
 export type Comment={id:string;text:string;from:{id:string;username:string};media:{id:string;media_product_type:string};parent_id?:string};
 // Bind ongoing consent to the exact saved rule, independent of inbox revision changes.
 export function audienceKey(rule:Rule,persistent=false){
@@ -124,7 +143,7 @@ export function match(c:Connection,entry:string,event:Comment,studio:Data,revisi
  const r=open?audienceRule(studio,c.rule_id):studio.rules.find(x=>x.id===c.rule_id);
  if(!r||r.steps?.length||r.trigger!==trigger||r.status!=='Active'||r.gate||evaluate(r,event.text,false)!=='Sent')return;
  if(open&&studio.threads?.some(t=>t.id==='ig-'+entry+'-'+event.from.id&&
-  t.messages.some(m=>m.instagram?.rule===r.id&&m.time>=Date.parse(c.armed_at))))return;
+  t.messages.some(m=>m.instagram?.rule===r.id&&(!m.instagram.media||m.instagram.media===event.media.id)&&m.time>=Date.parse(c.armed_at))))return;
  const fill=(s:string)=>s.replaceAll('{{username}}',event.from.username||'there').trim();
  const message=[fill(r.message),r.url].filter(Boolean).join('\n');
  if(!message||message.length>1000)return;

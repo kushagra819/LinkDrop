@@ -112,6 +112,11 @@ async function run(){
     const cookies=ok.headers.getSetCookie();
     assert.ok(cookies.some(c=>/HttpOnly/i.test(c)&&/Secure/i.test(c)));
     const cookie=cookies.map(c=>c.split(';')[0]).join('; ');
+    const denied=await get('/dashboard?workspace=00000000-0000-4000-8000-000000000002',cookie);
+    assert.equal(denied.headers.get('location'),null);
+    const blocked=await denied.text();
+    assert.match(blocked,/Workspace unavailable/);
+    assert.doesNotMatch(blocked,/Sample studio/);
     const page=await get('/dashboard',cookie);
     assert.equal((await get('/platform',cookie)).status,200);
     assert.equal(page.status,200);

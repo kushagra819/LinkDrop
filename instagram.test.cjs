@@ -193,6 +193,25 @@ test('webhook handles multiple commenters, retries and private reply rejection i
  assert.equal(receipts.get('4').status,'Delivery unconfirmed · Meta HTTP 403 · code 10/123');
  assert.equal(receipts.size,3);
  assert.ok(connection.armed_at);
+ // Preserve a legacy reel, reuse its rule on another reel, and add a feed post.
+ const feed={...rule,id:'feed-test',trigger:'Post comment',keywords:'PRICE'};
+ workspace.studio.rules.push(feed);
+ const legacy=pilot.grants(connection);
+ const grants=[...legacy,{...legacy[0],media_id:'790'},{...legacy[0],media_id:'791',rule_id:pilot.audienceKey(feed,true)}];
+ Object.assign(connection,pilot.grantUpdate(grants,connection.armed_at));
+ const comment=(id,media,text='LDTEST42',kind='REELS',sender='456')=>({field:'comments',value:{id,from:{id:sender,username:'person'+sender},text,media:{id:media,media_product_type:kind}}});
+ changes.splice(0,changes.length,comment('5','789'),comment('6','790'),comment('7','791','PRICE','FEED'),comment('8','792'),comment('9','790'));
+ calls.length=0;
+ await post();
+ assert.deepEqual(calls.map(([path,id])=>id||path),['6','6/replies','7','7/replies']);
+ Object.assign(connection,pilot.grantUpdate(pilot.grants(connection).filter(g=>g.media_id!=='790'),connection.armed_at));
+ changes.splice(0,changes.length,comment('10','790','LDTEST42','REELS','888'),comment('11','789','LDTEST42','REELS','888'));
+ calls.length=0;
+ await post();
+ assert.deepEqual(calls.map(([path,id])=>id||path),['11','11/replies']);
+ assert.equal(pilot.grants({...connection,armed_at:null}).length,0);
+ assert.deepEqual(pilot.grants({...connection,rule_id:'uploads:v1:broken'}),[]);
+
 });
 
 test('Meta denial distinguishes role restrictions without storing private provider text',()=>{
