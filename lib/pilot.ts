@@ -31,7 +31,12 @@ export class GraphFailure extends Error {
    /advanced access/i.test(text)?'Advanced Access required':
    /allow access to messages|connected tools|message access/i.test(text)?'Check Instagram connected tools message access':
    /instagram(_business)?_manage_messages/i.test(text)?'Check Instagram messaging permission':
-   /instagram(_business)?_manage_comments/i.test(text)?'Check Instagram comment permission':'Permission denied';
+   /instagram(_business)?_manage_comments/i.test(text)?'Check Instagram comment permission':
+   /unauthori[sz]ed.*(message|action)|does not have permission to send/i.test(text)?'Messaging action not authorized':
+   /messenger platform|messenger api/i.test(text)?'Check Messenger platform access':
+   /recipient|outside.*window/i.test(text)?'Check recipient eligibility':
+   /page access token|system user token/i.test(text)?'Check access token type':
+   /app.*(approved|review|live mode)/i.test(text)?'Check app approval and mode':'Permission denied';
   const codes=[error?.code,error?.error_subcode].filter(n=>Number.isSafeInteger(n)).join('/');
   super('Meta HTTP '+status+(codes?' · code '+codes:'')+(reason?' · '+reason:''));
   this.denied=denied;
@@ -46,6 +51,34 @@ export async function graph(token:string,path:string,body?:object){
   throw new GraphFailure(res.status,payload?.error);
  }
  return res.json();
+}
+export const probeWindow=600_000;
+export function freshProbe(c:{probe_id?:string|null;probe_media?:string|null;probe_time?:string|null},now:number){
+ const age=now-Date.parse(c.probe_time||'');
+ return !!c.probe_id&&!!c.probe_media&&age>=0&&age<probeWindow;
+}
+
+// Return fixed labels only. No token, conversation IDs, or provider response text
+// should cross the server component boundary.
+export async function checkAccess(token:string,id:string,request=graph){
+ if(!/^\d+$/.test(id))return ['Invalid account'];
+ async function inspect(path:string,describe:(data:unknown[])=>string){
+  try{
+   const result=await request(token,path);
+   return Array.isArray(result?.data)?describe(result.data):'Unknown response';
+  }catch(error){
+   return error instanceof GraphFailure?error.message:'Check unavailable';
+  }
+ }
+ const scopes=['instagram_basic','instagram_manage_comments','instagram_manage_messages'];
+ return Promise.all([
+  inspect('me/permissions',rows=>scopes.map(scope=>{
+   const row=rows.find(r=>r&&typeof r==='object'&&'permission' in r&&r.permission===scope);
+   const status=row&&typeof row==='object'&&'status' in row?row.status:null;
+   return scope+' '+(status==='granted'?'granted':status==='declined'?'declined':'unconfirmed');
+  }).join(' · ')),
+  inspect(id+'/conversations?platform=instagram&fields=id&limit=1',()=> 'Available')
+ ]);
 }
 export type Connection={instagram_id:string;tester_id:string;media_id:string;armed_at:string;expires_at:string;rule_id:string;revision:number};
 export type Comment={id:string;text:string;from:{id:string;username:string};media:{id:string;media_product_type:string};parent_id?:string};

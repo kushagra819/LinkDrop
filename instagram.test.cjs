@@ -11,6 +11,25 @@ function load(file){
 }
 const model=load('app/studio/model.ts');
 const {match,signed}=load('lib/pilot.ts');
+test('reconnect and expired probes require a new tester comment',()=>{
+ const {freshProbe}=load('lib/pilot.ts');
+ const probe={probe_id:'123',probe_media:'456',probe_time:new Date(0).toISOString()};
+ assert.equal(freshProbe(probe,599999),true);
+ assert.equal(freshProbe(probe,600000),false);
+ assert.equal(freshProbe({...probe,probe_id:null},1),false);
+ assert.equal(freshProbe({...probe,probe_time:null},1),false);
+});
+test('access checks never send messages or expose provider details',async()=>{
+ const {checkAccess,GraphFailure}=load('lib/pilot.ts');
+ const result=await checkAccess('private','123',async(token,path,body)=>{
+  assert.equal(body,undefined);
+  if(path==='me/permissions')return {data:[{permission:'instagram_basic',status:'granted'},{permission:'instagram_manage_comments',status:'private'}]};
+  throw new GraphFailure(403,{code:200,message:'private'});
+ });
+ assert.match(result[0],/instagram_basic granted/);
+ assert.match(result[1],/403/);
+ assert.doesNotMatch(result.join(' '),/private/i);
+});
 test('Instagram events preserve CRM edits, deduplicate comments and keep simulation totals separate',()=>{
  const {captureComment,instagramReport}=load('app/studio/instagramEvents.ts');
  const data={...model.sampleData(1000000000000),sample:false};
