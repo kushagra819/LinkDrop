@@ -5,11 +5,11 @@ import {type Data,type Person,type Rule,type Action,interact,score,templates,sta
 import {stamp} from './Overview';
 
 type Save=(next:Data,message:string)=>Promise<void>;
-export function Inbox({data,save,person,focus}:{data:Data;save:Save;person:(p:Person)=>void;focus:string}){
+export function Inbox({data,save,person,focus,workspace}:{workspace?:boolean;data:Data;save:Save;person:(p:Person)=>void;focus:string}){
  const [id,select]=useState(focus);
  const [filter,view]=useState('All');
  const [search,find]=useState('');
- const [mode,setMode]=useState<'in'|'out'|'note'>('in');
+ const [mode,setMode]=useState<'in'|'out'|'note'>(workspace?'note':'in');
  const [drafts,setDrafts]=useState<Record<string,string>>({});
  const [error,fail]=useState('');
  const rows=data.people.map(p=>({p,t:threadFor(data,p.id)})).filter(({p,t})=>
@@ -36,25 +36,25 @@ export function Inbox({data,save,person,focus}:{data:Data;save:Save;person:(p:Pe
  return <article className="desk">
  <div className="rail"><input aria-label="Search inbox" placeholder="Find people or messages" value={search} onChange={e=>find(e.target.value)}/>
  <select aria-label="Conversation state" value={filter} onChange={e=>view(e.target.value)}>{['All','Open','Unread','Closed'].map(s=><option key={s}>{s}</option>)}</select>
- {rows.map(row=><button key={row.p.id} aria-pressed={row.p.id===p?.id} onClick={()=>{select(row.p.id);fail('');setMode('in')}}>
+ {rows.map(row=><button key={row.p.id} aria-pressed={row.p.id===p?.id} onClick={()=>{select(row.p.id);fail('');setMode(workspace?'note':'in')}}>
  <span className="avatar">{row.p.name[0]}</span><span><b>{row.t.unread?'● ':''}{row.p.name}</b><small>{row.t.messages.at(-1)?.text||'Start a conversation'}</small></span></button>)}</div>
  {p&&t?<section className="thread">
  <header><button onClick={()=>person(p)}>@{p.handle} <span className="badge">{p.stage}</span></button>
  <div className="actions"><button onClick={()=>act('read')}>{t.unread?'Mark read':'Mark unread'}</button>
  <button onClick={()=>act('close')}>{t.closed?'Reopen':pending?'Close & stop':'Close'}</button></div></header>
  <div className="history" ref={node=>{if(node)node.scrollTop=node.scrollHeight}}>
- {!t.messages.length&&<p>Record a rule test in Automations to start a flow, or write a local message below.</p>}
+ {!t.messages.length&&<p>No comments or notes yet.</p>}
  {t.messages.map((m,i)=><div key={i} className={'bubble '+m.side}><small>{m.instagram?'Instagram comment · '+m.instagram.status:m.side==='in'?'Customer':m.side==='note'?'Internal note':'Business'} · {stamp(m.time)}</small>{m.text}</div>)}</div>
  {pending&&<div className="waiting"><b>{pending.due?'Delay until '+stamp(pending.due):'Awaiting '+pending.steps[pending.index].kind.toLowerCase()+' reply'}</b>
  {pending.due&&<button onClick={()=>act('resume',true)}>Advance test clock <ArrowRight/></button>}
  <button onClick={()=>act('stop')}>Stop flow</button></div>}
  {error&&<p role="alert">{error}</p>}
  {!t.closed&&<form onSubmit={e=>{e.preventDefault();act(mode)}}>
- <select aria-label="Message role" value={mode} onChange={e=>setMode(e.target.value as typeof mode)}>
- <option value="in">Simulate customer reply</option><option value="out">Reply as business{pending?' · stops flow':''}</option><option value="note">Internal note</option></select>
- <textarea required maxLength={1000} aria-label="Message" placeholder="Write a local message…" value={text} onChange={e=>setDrafts({...drafts,[key]:e.target.value})}/>
- <button className="primary"><Send/>Add to conversation</button></form>}
- </section>:<div className="choices"><Tray/><h2>No matching conversations</h2><p>Add a contact or record an automation test.</p></div>}
+ {workspace?<small>Internal note · Only your team can see this</small>:<select aria-label="Message role" value={mode} onChange={e=>setMode(e.target.value as typeof mode)}>
+ <option value="in">Simulate customer reply</option><option value="out">Reply as business{pending?' · stops flow':''}</option><option value="note">Internal note</option></select>}
+ <textarea required maxLength={1000} aria-label="Message" placeholder={workspace?"Add a note for your team…":"Write a local message…"} value={text} onChange={e=>setDrafts({...drafts,[key]:e.target.value})}/>
+ <button className="primary"><Send/>{workspace?"Save note":"Add to conversation"}</button></form>}
+ </section>:<div className="choices"><Tray/><h2>No matching conversations</h2><p>Add a contact or wait for a matching comment.</p></div>}
  </article>
 }
 export function Library({data,save,edit}:{data:Data;save:Save;edit:(r:Rule)=>void}){
@@ -71,7 +71,7 @@ export function Pipeline({people,data,save,person,chat}:{people:Person[];data:Da
  function move(id:string,stage:Person['stage']){
   save({...data,people:data.people.map(p=>p.id===id?{...p,stage,updated:Date.now()}:p)},'Stage updated');
  }
- return <><p>Drag a lead between stages or use its stage menu. Scores use contact details, stage and simulated clicks.</p>
+ return <><p>Drag a lead between stages or use its stage menu. Scores use contact details, stage and test clicks.</p>
  <div className="pipeline">{stages.map(stage=>{
  const group=people.filter(p=>p.stage===stage);
  return <section key={stage} onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();const id=e.dataTransfer.getData('text/plain');if(people.some(x=>x.id===id))move(id,stage)}}>

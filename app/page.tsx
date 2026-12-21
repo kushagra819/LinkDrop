@@ -16,15 +16,15 @@ export default function Home(){
  const item=examples[index];
  return <div className="site">
  <header><LinkDropLogo/><nav><a href="#examples">Examples</a><a href="#features">Features</a></nav>
- <div><ThemeToggle/><Link href="/login">Sign in</Link><Link className="darkCta" href="/studio">Open studio <ArrowUpRight/></Link></div></header>
+ <div><ThemeToggle/><Link href="/login">Sign in</Link><Link className="darkCta" href="/register">Get started <ArrowUpRight/></Link></div></header>
  <main>
  <section className="intro">
  <div className="pitch">
  <div className="kicker"><AtSign/> Instagram automation</div>
  <h1>One comment.<br/><span>One less DM<br/>to type.</span></h1>
- <p>Turn keywords into personal replies, capture leads, and follow up from one inbox.</p>
- <Link className="siteCta" href="/studio">Explore the studio <ArrowRight/></Link>
- <small>Free local preview. No Instagram login required.</small>
+ <p>Send a link when someone comments on your post or reel. Keep their details and comments together.</p>
+ <Link className="siteCta" href="/register">Create your workspace <ArrowRight/></Link>
+ <small>Connect an Instagram Business or Creator account.</small>
  </div>
  <div className="showcase" id="examples">
  <div className="scene">
@@ -60,11 +60,11 @@ export default function Home(){
  <div className="examples">{examples.map((x,i)=><button key={x.word} aria-pressed={i===index} onClick={()=>choose(i)}>{x.label}</button>)}</div>
  </div>
  </section>
- <section id="features">{[[Workflow,'Build a flow','Choose a keyword, ask a question, and branch on the answer.'],[MessagesSquare,'Keep the context','See replies, contact details, and private notes together.'],[ChartNoAxesCombined,'See what works','Compare replies and clicks across your campaigns.']].map(([Icon,title,body])=>{
+ <section id="features">{[[Workflow,'Choose a keyword','Pick a post or reel and the exact words that trigger a DM.'],[MessagesSquare,'Keep the context','See replies, contact details, and private notes together.'],[ChartNoAxesCombined,'See what works','Track matching comments, contacts and accepted DMs.']].map(([Icon,title,body])=>{
  const Mark=Icon as typeof Workflow;
  return <div key={String(title)}><Mark/><h2>{String(title)}</h2><p>{String(body)}</p></div>
  })}</section>
  </main>
- <footer><span>LinkDrop · Simulated campaigns only</span><Link href="/privacy">Privacy</Link><Link href="/terms">Terms</Link><Link href="/data-deletion">Delete data</Link></footer>
+ <footer><span>LinkDrop</span><Link href="/privacy">Privacy</Link><Link href="/terms">Terms</Link><Link href="/data-deletion">Delete data</Link></footer>
  </div>
 }

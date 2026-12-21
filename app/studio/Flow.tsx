@@ -58,6 +58,6 @@ export function Flow({steps,change}:{steps:Step[];change:(s:Step[])=>void}){
  {current.kind==='Branch'&&<label>On no match<select value={current.otherwise||''} onChange={e=>patch({otherwise:e.target.value})}><option value="">End conversation</option>{steps.slice(index+1).map((n,i)=><option key={n.id} value={n.id}>Step {index+i+2} · {n.kind}</option>)}</select></label>}
  <p>{current.kind==='Delay'?'Resumes when due. Fast-forward in the local inbox to test.':current.kind==='Handoff'?'Stops automation and flags the thread for review.':'Use {{username}} or {{answer}} in messages.'}</p></>}
  {flowError(steps)&&<p role="alert">{flowError(steps)}</p>}
- <h3><CornerDownRight/>Testing</h3><p>Save as active, then record a simulation in Automations. Answer questions in Inbox.</p>
+ <h3><CornerDownRight/>Testing</h3><p>Multi-step flows are for testing only. They cannot send Instagram replies.</p>
  </div></div></section>
 }

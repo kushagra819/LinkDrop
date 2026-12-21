@@ -1,3 +1,4 @@
+import ChooseMedia from './ChooseMedia';
 import {cookies} from 'next/headers';
 import {randomBytes} from 'node:crypto';
 import {redirect} from 'next/navigation';
@@ -55,9 +56,9 @@ async function change(form:FormData){
  if(result.error)redirect('/dashboard/instagram?result=save-error');
  redirect(result.data?'/dashboard/instagram':'/dashboard/instagram?result=probe');
 }
-export default async function Instagram({searchParams}:{searchParams:Promise<{result?:string}>}){
+export default async function Instagram({searchParams}:{searchParams:Promise<{result?:string;rule?:string}>}){
  const {user,client}=await requireUser();
- const result=(await searchParams).result;
+ const {result,rule:selected}=await searchParams;
  if(!canConnect(user))return <AppShell variant="dashboard"><main className="mx-auto max-w-xl p-10"><h1 className="text-2xl font-semibold">Instagram connection</h1><p>Live mode is off. The operator must configure the HTTPS address, database and Meta app first.</p></main></AppShell>;
  const db=admin();
  const {data:c,error}=await db.from('instagram_connections').select('*').eq('owner_id',user.id).maybeSingle();
@@ -65,7 +66,7 @@ export default async function Instagram({searchParams}:{searchParams:Promise<{re
  const {data:w}=await client.from('workspaces').select('studio,revision').eq('owner_id',user.id).maybeSingle();
  const rules:Rule[]=w&&valid(w.studio)&&!w.studio.sample?w.studio.rules.filter((r:Rule)=>r.status==='Active'&&!r.gate&&!r.steps?.length&&r.trigger.endsWith('comment')):[];
  let posts:{id:string;caption?:string;media_product_type:string}[]=[];
- if(c)try{posts=(await graph(decrypt(c.ciphertext),c.instagram_id+'/media?fields=id,caption,media_product_type&limit=20')).data||[]}catch{posts=[]}
+ if(c)try{posts=(await graph(decrypt(c.ciphertext),c.instagram_id+'/media?fields=id,caption,media_product_type,permalink,timestamp&limit=20')).data||[]}catch{posts=[]}
  const logs=await db.from('instagram_receipts').select('created_at,status').eq('owner_id',user.id).order('created_at',{ascending:false}).limit(10);
  const enabled=env.INSTAGRAM_PILOT_SEND==='true';
  const now=new Date().getTime();
@@ -79,12 +80,12 @@ export default async function Instagram({searchParams}:{searchParams:Promise<{re
  {result==='save-error'&&<p role="alert">Could not save the test. Refresh and try again.</p>}
  {result==='probe'&&<p role="alert">Tester or media did not match a recent comment on an active connection. Check the latest sender and reel below.</p>}
  <p>{c?'@'+c.username+' · Authorization ends '+new Date(c.expires_at).toISOString():'No connected account'}</p>
- <p>Connect one Instagram Business or Creator profile to your workspace. Then save an active exact keyword rule, select its post or reel and enable replies. Reconnecting stops any active automation.</p>
+ <p>{c?'Reconnecting stops active replies.':'Select one Instagram Business or Creator profile in Meta.'}</p>
  {result==='linked'&&<p role="alert">This profile is already connected to another workspace.</p>}
- <p>Choose exactly one profile in Meta.</p>
+
  <form action={connect}><button className="btn-primary">{c?'Reconnect':'Connect Instagram'}</button></form>
  {c&&<>
- <form method="get"><button name="result" value="check">Check Meta access</button></form>
+ <details open={result==="check"}><summary className="cursor-pointer">Connection diagnostics</summary><form method="get"><button name="result" value="check">Check Meta access</button></form>
  {checks&&<section className="space-y-2 rounded-2xl border p-5 break-words"><h2>Read-only Meta checks · {env.META_GRAPH_VERSION}</h2>
  <p>Token permissions · {checks[0]}</p>
  <p>Assigned Instagram account · {checks[2]}</p>
@@ -92,17 +93,18 @@ export default async function Instagram({searchParams}:{searchParams:Promise<{re
  <p>Conversation list (Instagram) · {checks[1]}</p>
  <p>Conversation list (default) · {checks[4]}</p>
  <p>Ellipses hide unrecognized words in permission errors. Keep trace IDs for Meta support.</p>
- <p>Read access does not guarantee permission to send a private reply.</p></section>}
+ <p>Read access does not guarantee permission to send a private reply.</p></section>}</details>
  <p>{active?(open?'All commenters · '+open.name:enabled&&c.rule_id?.startsWith('send:')?'Reply test':'Capture only')+' until '+new Date(continuous(c.rule_id)?Date.parse(c.expires_at):Math.min(Date.parse(c.expires_at),Date.parse(c.armed_at)+3600000)).toISOString():'Sending is off.'}</p>
- <form action={change} className="flex gap-5"><button name="action" value="stop">Stop automation</button><button name="action" value="disconnect">Remove saved connection</button></form>
- {enabled&&rules.some(r=>r.mode==='Exact')&&posts.length>0&&<form action={change} className="grid gap-4 rounded-2xl border p-5">
- <h2 className="text-xl font-semibold">All commenters</h2>
+ {active&&<p>Responding only on {posts.find(p=>p.id===c.media_id)?.caption?.slice(0,100)||c.media_id}</p>}
+ {!posts.length&&<p>No posts or reels available. Check Instagram access or reconnect.</p>}
+ <form action={change} className="flex gap-5"><button name="action" value="stop">Stop replies</button><button name="action" value="disconnect">Remove saved connection</button></form>
+ {!rules.some(r=>r.mode==='Exact')&&<a href="/dashboard?view=automations" className="btn-primary">Create a comment automation →</a>}
+ {enabled&&Date.parse(c.expires_at)>now&&rules.some(r=>r.mode==='Exact')&&posts.length>0&&<form action={change} className="grid gap-4 rounded-2xl border p-5">
+ <h2 className="text-xl font-semibold">Review and go live</h2>
  <input type="hidden" name="revision" value={w?.revision}/><input type="hidden" name="account" value={c.instagram_id}/>
- <label>Selected post or reel<select className="apple-input" name="media" required>{posts.filter(p=>['FEED','REELS'].includes(p.media_product_type)).map(p=><option key={p.id} value={p.id}>{p.media_product_type} · {p.caption?.slice(0,50)||p.id}</option>)}</select></label>
- <label>Exact keyword automation<select name="rule" className="apple-input">{rules.filter(r=>r.mode==='Exact').map(r=><option key={r.id} value={r.id}>{r.name} · {r.keywords}</option>)}</select></label>
- <label><input required type="checkbox" name="publicConfirm"/> Send the configured DM and optional public reply once per matching account per activation. Replies continue until you stop, change the rule or authorization expires. Starting again replaces the previous activation.</label>
- <button className="btn-primary" name="action" value="audience">Enable replies for all commenters</button></form>}
- <h2 className="text-xl font-semibold">Single tester</h2>
+ <ChooseMedia handle={c.username} rules={rules.filter(r=>r.mode==='Exact')} posts={posts} selected={selected}/>
+ </form>}
+ <details><summary className="cursor-pointer">Advanced · Test with one account</summary>
  <p>With testing stopped, comment LINKDROP TEST from your second account on the selected post or reel. Refresh and start within 10 minutes. Reconnecting clears the tester match.</p>
  {c.probe_id&&<p>Latest probe · {c.probe_time} · media {c.probe_media} · sender {c.probe_id}</p>}
  <p>Removing a connection deletes the saved token here. Revoke access in Instagram to remove app permissions.</p>
@@ -115,7 +117,7 @@ export default async function Instagram({searchParams}:{searchParams:Promise<{re
  <label><input required type="checkbox" name="confirm"/> Save one matching tester comment to CRM and Inbox. Expires after one hour or a workspace edit.</label>
  <button className="btn-primary" name="action" value="capture">Capture only · No replies</button>
  {enabled&&<button name="action" value="start">Send one real private reply and configured public reply</button>}</form>}
- </>}
+ </details></>}
  <h2 className="text-xl font-semibold">Recent delivery attempts</h2>
  {logs.data?.map(l=><p key={l.created_at}>{l.created_at} · {l.status}</p>)}
  </main></AppShell>

@@ -13,20 +13,20 @@ export function Dialog({title,close,children,wide=false}:{title:string;close:()=
   {children}
  </dialog>;
 }
-export function Setup({profile,finish,first}:{profile:Profile;finish:(p:Profile)=>void;first:boolean}){
+export function Setup({profile,finish,first,quick}:{quick?:boolean;profile:Profile;finish:(p:Profile)=>void;first:boolean}){
  const [step,setStep]=useState(1);
  const [p,set]=useState({...profile,name:first?'':profile.name,handle:first?'':profile.handle});
- return <form onSubmit={e=>{e.preventDefault();if(!p.name.trim())return; if(step===1)setStep(2);else finish({...p,name:p.name.trim(),handle:normalize(p.handle)})}}>
- <small>STEP {step} OF 2</small>
+ return <form onSubmit={e=>{e.preventDefault();if(!p.name.trim())return; if(step===1&&!quick)setStep(2);else finish({...p,name:p.name.trim(),handle:normalize(p.handle)})}}>
+ {!quick&&<small>STEP {step} OF 2</small>}
  {step===1?<><h2>Tell us about your business</h2>
  <label>Business name<input required pattern={".*\\S.*"} maxLength={80} placeholder="Studio Olive" value={p.name} onChange={e=>set({...p,name:e.target.value})}/></label>
- <label>Instagram username · Optional<input value={p.handle} pattern="@?[a-zA-Z0-9._]{1,30}" placeholder="@studio.olive" onChange={e=>set({...p,handle:e.target.value})}/></label>
+ {!quick&&<><label>Instagram username · Optional<input value={p.handle} pattern="@?[a-zA-Z0-9._]{1,30}" placeholder="@studio.olive" onChange={e=>set({...p,handle:e.target.value})}/></label>
  <label>Industry<select value={p.industry} onChange={e=>set({...p,industry:e.target.value})}>{['Beauty & wellness','Retail','Education','Creator','Professional services','Other'].map(s=><option key={s}>{s}</option>)}</select></label>
- <p>This sets up a profile. Instagram stays disconnected.</p></>:<>
+ <p>Manage your Instagram connection separately.</p></>}</>:<>
  <h2>What’s your main goal?</h2>
  {['Book appointments','Collect leads','Share prices','Answer story replies'].map(goal=><button type="button" key={goal} className={'choice '+(p.goal===goal?'chosen':'')} onClick={()=>set({...p,goal})}>{goal}{p.goal===goal&&<Check/>}</button>)}
  {first&&<p>Start with a matching draft and an empty CRM. Any sample records and edits will be cleared.</p>}</>}
- <footer>{step===2&&<button type="button" onClick={()=>setStep(1)}>Back</button>}<button className="primary">{step===1?'Continue':first?'Create workspace':'Save changes'}<ArrowRight/></button></footer>
+ <footer>{step===2&&<button type="button" onClick={()=>setStep(1)}>Back</button>}<button className="primary">{quick?'Create workspace':step===1?'Continue':first?'Create workspace':'Save changes'}<ArrowRight/></button></footer>
  </form>
 }
 export function Contact({person,people,save,remove,history}:{person:Person;people:Person[];save:(p:Person)=>void;remove:()=>void;history:ReactNode}){
@@ -111,12 +111,12 @@ export function Builder({rule,save,test}:{rule:Rule;save:(r:Rule)=>void;test?:(u
  {test&&r.url&&<label className="check"><input type="checkbox" checked={click} onChange={e=>clicked(e.target.checked)}/>Simulate link click</label>}</>}
  </>}
  </section>
- <p>{test?'Recording updates simulated activity. Matched usernames are added to the CRM or updated.':'Preview only. Save as active to record a simulation.'} No Instagram messages are sent.</p>
+ <p>{test?'Recording a test adds the username to your contacts.':'Preview only. Enable eligible comment rules in Instagram settings.'} No Instagram messages are sent.</p>
  </div>
  </div>
  {!test&&<Flow steps={r.steps||[]} change={steps=>set({...r,steps})}/>}
  {test&&!!r.steps?.length&&<p>Continue the {r.steps.length}-step flow in Inbox after recording a match.</p>}
  {err&&<p role="alert">{err}</p>}
- <footer><button className="primary">{test?'Record simulation':'Save automation'}<Check/></button></footer>
+ <footer><button className="primary">{test?'Record test':'Save automation'}<Check/></button></footer>
  </form>
 }

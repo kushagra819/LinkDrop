@@ -49,7 +49,7 @@ export function Admin({data,role,owner,local,preview,save}:Props){
  <article><h2><SlidersHorizontal/> Operations</h2><p>{data.rules.filter(r=>r.status==='Draft').length} drafts · {data.threads?.filter(t=>t.unread&&!t.closed).length||0} unread conversations</p><p>{data.jobs?.filter(j=>j.status==='Completed').length||0} completed follow-ups</p></article></div>
  </>}
  {tab==='Plans'&&<>
- <p>Monthly prices are examples. Changing plans adjusts pilot limits immediately. No payment or automatic renewal.</p>
+ <p>Monthly prices are examples. Changing plans adjusts workspace limits immediately. No payment or automatic renewal.</p>
  <div className="planGrid">{names.map(name=>{
  const selected=name===plan,reason=quotaError(data,name);
  return <article key={name} className={selected?'current':''}>

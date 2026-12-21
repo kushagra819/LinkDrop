@@ -30,7 +30,7 @@ export default async function LoginPage({
               Sign in to LinkDrop
             </h1>
             <p className="mt-1 text-xs text-[#62625e] dark:text-neutral-400">
-              {configured() ? 'Use the email address on your invitation.' : 'Sign-in is offline. You can still try the campaign simulator.'}
+              {configured() ? 'Sign in with your workspace email.' : 'Sign-in is offline. You can still try the campaign simulator.'}
             </p>
           </div>
 

@@ -13,12 +13,23 @@ function download(name:string,rows:(string|number)[][]){
  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name+'.csv';a.click();
  setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 }
-export function Reports({data,now}:Pick<Props,'data'|'now'>){
+export function Reports({data,now,workspace}:Pick<Props,'data'|'now'>&{workspace?:boolean}){
  const [days,period]=useState(30),[id,filter]=useState('');
  const today=new Date(now);today.setHours(24,0,0,0);
  const end=today.getTime(),start=today.setDate(today.getDate()-days);
  const current=report(data,start,end,id),prior=report(data,today.setDate(today.getDate()-days),start,id);
  const live=instagramReport(data,start,end,id);
+ if(workspace){
+  const rows=data.rules.filter(r=>!id||r.id===id).map(r=>({name:r.name,...instagramReport(data,start,end,r.id)}));
+  return <> <div className="tools"><select aria-label="Reporting period" value={days} onChange={e=>period(+e.target.value)}>{[7,14,30,90].map(n=><option value={n} key={n}>Last {n} days</option>)}</select>
+ <select aria-label="Campaign" value={id} onChange={e=>filter(e.target.value)}><option value="">All automations</option>{data.rules.map(r=><option key={r.id} value={r.id}>{r.name}</option>)}</select>
+
+  <button disabled={!rows.length} onClick={()=>download('instagram-'+localDate(now),[['Automation','Comments','Contacts','Accepted DMs'],...rows.map(r=>[r.name,r.comments,r.contacts,r.accepted])])}>Export CSV</button></div>
+  <div className="stats">{Object.entries({'Matched comments':live.comments,'Contacts':live.contacts,'DMs accepted':live.accepted,'Capture only':live.captured}).map(([label,value])=><article key={label}><span>{label}</span><h2>{value}</h2></article>)}</div>
+  <article><h2>Instagram activity</h2><p>Based on saved comments. Meta acceptance does not confirm delivery.</p>
+  <div className="tableWrap"><table><thead><tr><th>Automation</th><th>Comments</th><th>Contacts</th><th>DMs accepted</th></tr></thead><tbody>{rows.map((r,i)=><tr key={i}><td>{r.name}</td><td>{r.comments}</td><td>{r.contacts}</td><td>{r.accepted}</td></tr>)}</tbody></table></div>
+  {!live.comments&&<p>No matching comments in this period.</p>}</article></>
+ }
  const metrics=[['tests','Trigger tests'],['sent','Opening replies'],['unique','People reached'],['rate','Click rate']] as const;
  return <>
  <div className="tools"><select aria-label="Reporting period" value={days} onChange={e=>period(+e.target.value)}>{[7,14,30,90].map(n=><option value={n} key={n}>Last {n} days</option>)}</select>
@@ -63,7 +74,7 @@ export function Schedule({data,save,open,now}:Props){
  const jobs=[...(data.jobs||[])].sort((a,b)=>a.at-b.at);
  const [filter,show]=useState('Scheduled');
  return <div className="columns schedule">
- <article><h2>{job?'Edit follow-up':'Schedule a follow-up'}</h2><p>Simulated inbox only · {Intl.DateTimeFormat().resolvedOptions().timeZone}</p>
+ <article><h2>{job?'Edit follow-up':'Schedule a follow-up'}</h2><p>Workspace only · No Instagram message will be sent · {Intl.DateTimeFormat().resolvedOptions().timeZone}</p>
  <form key={job?.id||'new'} onSubmit={e=>{
  e.preventDefault();const form=new FormData(e.currentTarget);
  const contact=String(form.get('contact')),at=new Date(String(form.get('at'))).getTime(),body=String(form.get('body')).trim();

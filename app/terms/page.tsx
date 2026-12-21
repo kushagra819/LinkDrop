@@ -15,7 +15,7 @@ export default function Page() {
         </section>
         <section>
           <h2 className="mb-2 text-xl font-semibold">Instagram automation</h2>
-          <p className="leading-7">The workspace simulator does not send messages. The Instagram pilot can send real private messages and public comment replies when enabled. Review your keyword, audience, selected media and message before activation. All-commenter mode can respond to eligible people who are outside your workspace.</p>
+          <p className="leading-7">The workspace simulator does not send messages. The Instagram connection can send real private messages and public comment replies when enabled. Review your keyword, audience, selected media and message before activation. All-commenter mode can respond to eligible people who are outside your workspace.</p>
         </section>
         <section>
           <h2 className="mb-2 text-xl font-semibold">Responsible use</h2>
@@ -23,7 +23,7 @@ export default function Page() {
         </section>
         <section>
           <h2 className="mb-2 text-xl font-semibold">Service limits</h2>
-          <p className="leading-7">Access depends on account permissions, Meta review and service availability. Delivery is not guaranteed. A provider acceptance does not establish that a person read a message. Stop an active rule from the Instagram pilot page before changing its settings.</p>
+          <p className="leading-7">Access depends on account permissions, Meta review and service availability. Delivery is not guaranteed. A provider acceptance does not establish that a person read a message. Stop an active rule from the Instagram connection page before changing its settings.</p>
         </section>
         <section>
           <h2 className="mb-2 text-xl font-semibold">Contact LinkDrop</h2>

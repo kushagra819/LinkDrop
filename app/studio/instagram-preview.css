@@ -1,0 +1,15 @@
+
+.igMock{background:white;color:#17171b;border:1px solid #dedee7;border-radius:20px;font:14px/1.45 system-ui;overflow:hidden;overflow-wrap:anywhere;min-width:0;box-shadow:0 6px 20px #27244809}
+.igMock .igTitle{padding:14px 18px;font-weight:650;border-bottom:1px solid #eee;display:flex;justify-content:space-between}
+.igMock .igTitle span,.igMock .igTime,.igMock small{font-size:12px;color:#686873;font-weight:400}
+.igMock .igRow{display:flex;align-items:center;gap:10px;padding:12px 16px;white-space:pre-wrap}
+.igMock .igRow>div,.igMock strong{min-width:0}
+.igMock .igRow>div{flex:1}
+.igMock .igRow i{display:grid;place-items:center;border-radius:50%;width:31px;height:31px;background:linear-gradient(145deg,#6439ea,#e43884,#ffb44d);color:white;flex:none;text-transform:uppercase;font-style:normal;font-weight:600}
+.igMock .igNested{margin-left:36px;padding-top:0}
+.igMock .igHeader{border-block:1px solid #eee;margin-top:6px}
+.igMock .igHeader strong{flex:1}
+.igMock .igTime{text-align:center;padding-top:14px}
+.igMock .igDM{align-items:end;padding-bottom:19px}
+.igMock .igDM>div{border-radius:18px;background:#f0f1f5;padding:10px 14px;max-width:80%}
+.igMock .igUrl{color:#2456ad;text-decoration:underline}

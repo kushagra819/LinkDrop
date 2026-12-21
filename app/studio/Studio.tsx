@@ -1,6 +1,7 @@
 'use client';
 import {useRouter} from 'next/navigation';
 import {instagramReport} from './instagramEvents';
+import {QuickReply} from './QuickReply';
 import {Privacy} from './Privacy';
 import {Admin} from './Admin';
 import {ShieldCheck} from 'lucide-react';
@@ -24,12 +25,12 @@ import Overview,{ActivityList} from './Overview';
 import './studio.css';
 import './design.css';
 
-type Props={initialTab?:'Analytics'|'Contacts'|'Overview';role?:Role;owner?:string;initial?:Data;revision?:number;saveAction?:(data:Data,revision:number)=>Promise<boolean>;account?:ReactNode};
+type Props={initialTab?:'Automations'|'Analytics'|'Contacts'|'Overview';role?:Role;owner?:string;initial?:Data;revision?:number;saveAction?:(data:Data,revision:number)=>Promise<boolean>;account?:ReactNode};
 // Keep the original storage namespace so existing browser profiles retain their records.
 const key='pingvale.local.v1';
 const subscribe=()=>()=>{};
 const menu=[['Overview',LayoutDashboard],['Automations',Workflow],['Inbox',MessagesSquare],['Contacts',Users],['Templates',PanelsTopLeft],['Analytics',ChartColumn],['Schedule',CalendarClock],['Notifications',Bell],['Admin',ShieldCheck],['Settings',Settings2]] as const;
-type Modal={kind:'setup'|'templates'|'import'}|{kind:'edit'|'test';rule:Rule}|{kind:'person';person:Person};
+type Modal={kind:'quick'|'setup'|'templates'|'import'}|{kind:'edit'|'test';rule:Rule}|{kind:'person';person:Person};
 
 export default function Studio(props:Props){
  const ready=useSyncExternalStore(subscribe,()=>true,()=>false);
@@ -84,7 +85,7 @@ function Workspace({initialTab='Overview',role:assigned='Owner',owner='local',in
    if(issue)throw Error(issue);
    if(state.blocked||!valid(next))throw Error('Storage is unavailable or damaged. Existing data has been left untouched.');
    const raw=JSON.stringify(next);
-   if(new Blob([raw]).size>700000)throw Error('Pilot storage is full. Export your contacts before clearing records.');
+   if(new Blob([raw]).size>700000)throw Error('Workspace storage is full. Export your contacts before clearing records.');
    if(saveAction){
      let saved=false;
      try{saved=await saveAction(next,state.revision)}catch{throw Error('Connection interrupted. Reload to verify whether the change was saved.')}
@@ -123,10 +124,10 @@ function Workspace({initialTab='Overview',role:assigned='Owner',owner='local',in
  },[]);
  const unread=notices(data,now).filter(n=>!n.read).length;
  const tools={data,now,save:commit,open:(id:string)=>{select(id);go('Inbox')}};
- const caption:Record<string,string>={Admin:'Manage your plan, capacity and team access.',Analytics:'Compare simulated campaign results across periods.',Notifications:'Inbox alerts, due contacts and scheduled activity.',Schedule:'Plan local follow-ups and review the queue.'};
+ const caption:Record<string,string>={Admin:'Manage your plan, capacity and team access.',Analytics:'Track comments, contacts and replies by campaign.',Notifications:'Inbox alerts, due contacts and scheduled activity.',Schedule:'Plan local follow-ups and review the queue.'};
  const person=(p:Person)=>display({kind:'person',person:p});
  const edit=(rule:Rule)=>writable?display({kind:'edit',rule}):fail('Read-only access.');
- const create=()=>display({kind:'templates'});
+ const create=()=>display({kind:initial?'quick':'templates'});
  const update=(rule:Rule,msg='Automation saved')=>commit({...data,rules:[rule,...data.rules.filter(r=>r.id!==rule.id)]},msg,'Automations');
  const setup=()=>settings?display({kind:'setup'}):go('Admin');
  const first=data.sample||!data.profile.name;
@@ -154,21 +155,28 @@ function Workspace({initialTab='Overview',role:assigned='Owner',owner='local',in
  <main>
  <header><div><h1>{tab}</h1><p>{caption[tab]??(tab==='Inbox'?'Review comments and manage handoffs.':tab==='Templates'?'Start with a sequence or reuse a saved automation.':tab==='Overview'?'Track campaign activity and recent conversations.':isCRM?'Manage conversations, leads and follow-ups.':tab==='Automations'?'Create rules and test customer journeys.':'Manage your business profile and data.')}</p></div>
  {writable&&!caption[tab]&&tab!=='Settings'&&<button className="primary" onClick={isCRM?()=>person(blankPerson()):create}><Plus/>{isCRM?'Add contact':'New automation'}</button>}</header>
- {initial&&tab==='Overview'&&<article><h2>Instagram activity</h2>
+ {initial&&tab==='Overview'&&<><article><h2>Instagram activity</h2>
  <p>{live.comments} matched comments · {live.contacts} contacts · {live.accepted} DMs accepted by Meta</p>
  <small>Retained history · Refreshes every minute while visible</small>
- {role==='Owner'&&<p><Link href="/dashboard/instagram">Connect Instagram or manage replies →</Link></p>}</article>}
+ {role==='Owner'&&<p><Link href="/dashboard/instagram">Manage Instagram →</Link></p>}</article>
+ {role==='Owner'&&!first&&<article className="quickSteps"><h2>Comment to DM</h2>
+ <Link href="/dashboard/instagram">1　Connect Instagram</Link>
+ <button onClick={create}>2　Set keywords and write a DM</button>
+ <button onClick={()=>go('Automations')}>3　Choose a rule and go live</button></article>}
+ <article><h2>Recent Instagram comments</h2>
+ {(data.threads||[]).flatMap(t=>t.messages.filter(m=>m.instagram).map(m=>({m,id:t.id}))).sort((a,b)=>b.m.time-a.m.time).slice(0,5).map(({m,id})=><button className="quickEvent" key={m.instagram?.comment} onClick={()=>{select(id);go('Inbox')}}><b>@{data.people.find(p=>p.id===id)?.handle}</b><span>{m.text}</span><small>{m.instagram?.status}</small></button>)}
+ {!live.comments&&<p>Matching comments will appear here once replies are enabled.</p>}</article></>}
  {state.blocked&&<p role="alert">Browser storage unavailable. This preview is read-only.</p>}
  {!modal&&alert}
- {settings&&first&&tab==='Overview'&&<div className="welcome"><div><b>{data.sample?'Sample workspace':'Welcome to LinkDrop'}</b><p>{data.sample?'Explore Studio Olive or start with your own business.':'Set up your business to get a starter automation.'}</p></div><button onClick={setup}>Set up workspace <ArrowRight/></button></div>}
+ {settings&&first&&tab==='Overview'&&<div className="welcome"><div><b>{data.sample?'Sample workspace':'Welcome to LinkDrop'}</b><p>{data.sample?'Explore Studio Olive or start with your own business.':'Name your workspace to get started.'}</p></div><button onClick={setup}>Set up workspace <ArrowRight/></button></div>}
  {tab==='Admin'&&<Admin data={data} owner={owner} local={!initial} role={role} preview={r=>{simulate(r);fail('')}} save={commit}/>}
  {tab!=='Admin'&&role!=='Owner'&&<div className="accessLine"><ShieldCheck/>{role} access · {control(data).plan} plan { !initial&&<button onClick={()=>go('Admin')}>Change preview</button>}</div>}
- {tab==='Analytics'&&<Reports data={data} now={now}/>}
+ {tab==='Analytics'&&<Reports workspace={!!initial} data={data} now={now}/>}
  {tab==='Schedule'&&<fieldset disabled={!writable} style={{minWidth:0}}><Schedule {...tools}/></fieldset>}
  {tab==='Notifications'&&<Center {...tools}/>}
- {tab==='Inbox'&&<Inbox data={data} save={commit} person={person} focus={focus}/>}
+ {tab==='Inbox'&&<Inbox workspace={!!initial} data={data} save={commit} person={person} focus={focus}/>}
  {tab==='Templates'&&<Library data={data} save={commit} edit={edit}/>}
- {tab==='Overview'&&<Overview data={data} open={edit} go={go}/>}
+ {!initial&&tab==='Overview'&&<Overview data={data} open={edit} go={go}/>}
  {(tab==='Automations'||isCRM)&&<article>
  <div className="tools">
  <label className="search"><Search/><input aria-label="Search" value={query} placeholder={isCRM?'Search contacts or tags':'Search rules or keywords'} onChange={e=>search(e.target.value)}/></label>
@@ -180,9 +188,10 @@ function Workspace({initialTab='Overview',role:assigned='Owner',owner='local',in
  <p>{people.length} {people.length===1?'contact':'contacts'} · {people.filter(p=>p.due&&p.due<=today).length} follow-ups due</p></>:<>
  {rules.map((r,i)=><div className="rule" key={r.id}>
  <button className="ruleName" onClick={()=>edit(r)}><span className={'avatar tone'+i%4}><Workflow/></span><span>{r.name}<small>{r.trigger} · {r.steps?.length||0} steps · {r.mode==='Any'?'Any text':r.keywords}</small></span></button>
- <span className={'badge '+r.status}>{r.status}</span>
+ <span className={'badge '+r.status}>{initial&&r.status==='Active'?(r.mode==='Exact'&&!r.steps?.length&&!r.gate&&r.trigger.endsWith('comment')?'Ready':'Preview only'):r.status}</span>
  <div className="actions" inert={!writable}>
- {r.status==='Active'&&<button onClick={()=>display({kind:'test',rule:r})}><FlaskConical/>Test</button>}
+ {initial&&role==='Owner'&&r.status==='Active'&&r.mode==='Exact'&&!r.steps?.length&&!r.gate&&r.trigger.endsWith('comment')&&<Link href={'/dashboard/instagram?rule='+encodeURIComponent(r.id)}>Choose post or reel →</Link>}
+ {!initial&&r.status==='Active'&&<button onClick={()=>display({kind:'test',rule:r})}><FlaskConical/>Test</button>}
  <button aria-label={r.status==='Active'?'Pause '+r.name:'Activate '+r.name} onClick={()=>update({...r,status:r.status==='Active'?'Paused':'Active'})}>{r.status==='Active'?<Pause/>:<Play/>}</button>
  <button title="Save as template" aria-label={'Save template '+r.name} onClick={()=>commit({...data,library:[{...r,id:crypto.randomUUID(),status:'Draft'},...(data.library||[])]},'Saved to Templates')}><BookmarkPlus/></button>
  <button aria-label={'Duplicate '+r.name} onClick={()=>edit({...r,id:'',name:r.name+' copy',status:'Draft'})}><Copy/></button>
@@ -198,11 +207,13 @@ function Workspace({initialTab='Overview',role:assigned='Owner',owner='local',in
  {!initial&&role==='Owner'&&<button className="danger" onClick={()=>{if(confirm('Replace all your local changes with the original sample records?'))commit(sampleData(Date.now()),'Sample restored','Overview')}}>Restore sample data</button>}</article>}
  </main></div>
  {toast&&<div role="status" className="toast"><CheckCircle2/>{toast}</div>}
- {modal&&<Dialog title={modal.kind==='import'?'Import contacts':modal.kind==='setup'?'Workspace setup':modal.kind==='templates'?'Choose a starting point':modal.kind==='person'?'Contact details':modal.kind==='test'?modal.rule.name:'Automation builder'} close={close} wide={modal.kind==='edit'}>
+ {modal&&<Dialog title={modal.kind==='quick'?'Comment to DM':modal.kind==='import'?'Import contacts':modal.kind==='setup'?'Workspace setup':modal.kind==='templates'?'Choose a starting point':modal.kind==='person'?'Contact details':modal.kind==='test'?modal.rule.name:'Automation builder'} close={close} wide={modal.kind==='edit'}>
  {alert}
  <fieldset disabled={busy||!writable}>
  {modal.kind==='import'&&<Importer data={data} save={commit}/>}
- {modal.kind==='setup'&&<Setup profile={data.profile} first={first} finish={profile=>{
+ {modal.kind==='quick'&&<QuickReply save={rule=>update(rule,'Saved. Choose a post or reel to start sending.')} advanced={()=>display({kind:'templates'})}/>}
+ {modal.kind==='setup'&&<Setup quick={!!initial&&first} profile={data.profile} first={first} finish={profile=>{
+  if(initial&&first){void commit({...data,profile},'Workspace created','Overview');return}
   const rule=templates[['Book appointments','Collect leads','Share prices','Answer story replies'].indexOf(profile.goal)]||templates[0];
   commit(first?{...empty(profile),control:data.control,rules:[{...starter(rule),id:crypto.randomUUID()}]}:{...data,profile},'Workspace saved',first?'Automations':'Overview');
  }}/>}
@@ -215,7 +226,7 @@ function Workspace({initialTab='Overview',role:assigned='Owner',owner='local',in
  }}/>}
  {modal.kind==='person'&&<Contact person={modal.person} people={data.people} save={p=>commit({...data,people:[p,...data.people.filter(x=>x.id!==p.id)]},'Contact saved','Contacts')}
  history={modal.person.id&&<><button type="button" onClick={()=>{select(modal.person.id);close();go('Inbox')}}>Open conversation</button><h3>Recent interactions</h3><ActivityList data={data} person={modal.person.id}/></>}
- remove={()=>{if(confirm('Delete this contact and their simulation history?'))commit({...data,people:data.people.filter(p=>p.id!==modal.person.id),jobs:data.jobs?.filter(j=>j.contact!==modal.person.id),threads:data.threads?.filter(t=>t.id!==modal.person.id),runs:data.runs.filter(r=>r.person!==modal.person.id)},'Contact deleted','Contacts')}}/>}
+ remove={()=>{if(confirm('Delete this contact and their history?'))commit({...data,people:data.people.filter(p=>p.id!==modal.person.id),jobs:data.jobs?.filter(j=>j.contact!==modal.person.id),threads:data.threads?.filter(t=>t.id!==modal.person.id),runs:data.runs.filter(r=>r.person!==modal.person.id)},'Contact deleted','Contacts')}}/>}
  </fieldset></Dialog>}
  </div>
 }
