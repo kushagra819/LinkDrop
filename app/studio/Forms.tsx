@@ -1,6 +1,7 @@
 'use client';
 import {Flow} from './Flow';
-import {flowError} from './model';
+import {DeliveryOptions} from './DeliveryOptions';
+import {flowError,ruleError} from './model';
 import {useState, useRef, useEffect, type ReactNode} from 'react';
 import {ArrowRight,Check,X,Send,MessageCircle,Link2,LockKeyhole} from 'lucide-react';
 import {type Profile,type Person,type Rule,stages,triggers,normalize,parts,evaluate,urlOK} from './model';
@@ -73,6 +74,7 @@ export function Builder({rule,save,test}:{rule:Rule;save:(r:Rule)=>void;test?:(u
  return <form onSubmit={e=>{
   e.preventDefault();
   if(test)return test(user,text,follows,click);
+  if(ruleError(r))return error(ruleError(r));
   if(flowError(r.steps||[]))return error(flowError(r.steps||[]));
   if(!r.name.trim()||!r.message.trim()||(r.mode!=='Any'&&!parts(r.keywords).length))return error('Enter a name, trigger keywords and private message.');
   if(!urlOK(r.url))return error('Use a valid HTTPS destination without embedded credentials.');
@@ -85,12 +87,13 @@ export function Builder({rule,save,test}:{rule:Rule;save:(r:Rule)=>void;test?:(u
  <h3><MessageCircle/> 01 &nbsp; Trigger</h3>
  <div className="pair">
  <label>Event<select value={r.trigger} onChange={e=>change('trigger',e.target.value)}>{triggers.map(t=><option key={t}>{t}</option>)}</select></label>
- <label>Match<select value={r.mode} onChange={e=>change('mode',e.target.value)}>{['Contains','Exact','Any'].map(t=><option key={t}>{t}</option>)}</select></label>
+ <label>Match<select value={r.mode} onChange={e=>set({...r,mode:e.target.value as Rule['mode'],broad:false})}>{['Contains','Exact','Any'].map(t=><option key={t}>{t}</option>)}</select></label>
  </div>
  {r.mode!=='Any'&&field('keywords','Keywords · Separate with commas')}
  {field('exclude','Exclude words · Optional')}
  <h3><Send/> 02 &nbsp; Response</h3>
  {comment&&field('reply','Public reply · Optional')}
+ {comment&&<DeliveryOptions rule={r} set={set}/>}
  <label className="check"><input type="checkbox" checked={r.gate} onChange={e=>change('gate',e.target.checked)}/>Require a follow before delivery</label>
  {field('message','Private message · Use {{username}} for the handle',true)}
  {field('url','Destination URL · Optional')}
@@ -104,6 +107,7 @@ export function Builder({rule,save,test}:{rule:Rule;save:(r:Rule)=>void;test?:(u
  {r.gate&&<label className="check"><input type="checkbox" checked={follows} onChange={e=>follow(e.target.checked)}/>Simulate verified follow</label>}
  <section aria-live="polite">
  <div className="incoming">{text||'…'}</div>
+ {comment&&r.variants?.map((v,i)=><p key={i}>Alternative {i+1} · {replace(v)}</p>)}
  {result==='Skipped'?<p>No keyword match or an excluded word. No reply or contact will be created.</p>:<>
  {comment&&r.reply&&<><small>Public reply</small><div className="outgoing">{replace(r.reply)}</div></>}
  <small>Private message</small>

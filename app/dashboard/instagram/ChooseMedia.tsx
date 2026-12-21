@@ -17,9 +17,12 @@ export default function ChooseMedia({rules,posts,selected,handle,linked}:{linked
  {!options.length&&<p>No matching media in your last 20 uploads. Check the rule type or reconnect Instagram.</p>}
  {chosen?<div className="rounded-xl border p-4 break-words"><b>Only this {reel?'reel':'post'}</b><p>{chosen.caption?.slice(0,150)||chosen.id}</p>
  {chosen.permalink?.match(/^https:\/\/(www\.)?instagram\.com\//)&&<a className="underline" href={chosen.permalink} target="_blank" rel="noreferrer">View on Instagram ↗</a>}</div>:<p>Choose one upload. Other uploads keep their own automations.</p>}
- <p><b>Exact keywords</b> · {rule.keywords}</p>
+ <p><b>{rule.mode==='Any'?'Any comment':rule.mode+' keywords'}</b> {rule.mode!=='Any'&&rule.keywords}</p>
+ {rule.exclude&&<p>Excluded · {rule.exclude}</p>}
+ {(rule.starts||rule.ends)?<p>Delivery · {rule.starts?new Date(rule.starts).toISOString():'Immediately'} to {rule.ends?new Date(rule.ends).toISOString():'No end date'}</p>:null}
+ {!!rule.steps?.length&&<details open><summary>After the customer replies · {rule.steps.length} steps</summary><ol>{rule.steps.map((step,i)=><li key={step.id}>{i+1}. {step.kind} · {step.value}</li>)}</ol></details>}
  <InstagramPreview rule={rule} handle={handle}/>
- <label><input key={rule.id+":"+media} disabled={!chosen} required type="checkbox" name="publicConfirm"/> Reply once per matching account on this upload. Other automations stay running.</label>
+ <label><input key={rule.id+":"+media} disabled={!chosen} required type="checkbox" name="publicConfirm"/> Reply {rule.cooldown?'at most once every '+rule.cooldown+' minutes':'once'} per matching account on this upload. Other automations stay running.</label>
  <button disabled={!chosen} className="btn-primary disabled:opacity-50" name="action" value="audience">Enable replies</button>
  </>
 }

@@ -1,8 +1,10 @@
 'use client';
 import {useRouter} from 'next/navigation';
 import {instagramReport} from './instagramEvents';
+import {nextStep,type ConnectionGuide} from './onboarding';
 import {QuickReply} from './QuickReply';
 import {Privacy} from './Privacy';
+import type {Subscription} from './Billing';
 import {Admin} from './Admin';
 import {ShieldCheck} from 'lucide-react';
 import {type Role,permissionError,validControl,control} from './access';
@@ -19,13 +21,13 @@ import {useState,useEffect,useSyncExternalStore,type ReactNode} from 'react';
 import {LayoutDashboard,Workflow,Users,Settings2,Plus,Search,Download,Copy,Play,Trash2,Pause,ArrowRight,ChevronRight,CheckCircle2,FlaskConical} from 'lucide-react';
 import {ThemeToggle} from '../_components/ThemeToggle';
 import {LinkDropLogo} from '../_components/LinkDropLogo';
-import {type Person,type Rule,type Data,parts,blankPerson,templates,stages,record,csv,empty,sampleData,valid} from './model';
+import {type Person,type Rule,type Data,commentReady,parts,blankPerson,templates,stages,record,csv,empty,sampleData,valid,WORKSPACE_BYTES} from './model';
 import {Builder,Contact,Dialog,Setup} from './Forms';
 import Overview,{ActivityList} from './Overview';
 import './studio.css';
 import './design.css';
 
-type Props={initialTab?:'Automations'|'Analytics'|'Contacts'|'Overview';role?:Role;owner?:string;initial?:Data;revision?:number;saveAction?:(data:Data,revision:number)=>Promise<boolean>;account?:ReactNode};
+type Props={billing?:Subscription;guide?:ConnectionGuide;compose?:boolean;messaging?:boolean;initialTab?:'Admin'|'Automations'|'Analytics'|'Contacts'|'Overview';role?:Role;owner?:string;initial?:Data;revision?:number;saveAction?:(data:Data,revision:number)=>Promise<boolean>;account?:ReactNode};
 // Keep the original storage namespace so existing browser profiles retain their records.
 const key='pingvale.local.v1';
 const subscribe=()=>()=>{};
@@ -36,7 +38,7 @@ export default function Studio(props:Props){
  const ready=useSyncExternalStore(subscribe,()=>true,()=>false);
  return ready?<Workspace {...props}/>:<div className="p-8">{props.initial?.profile.name||'LinkDrop'} · Loading workspace…{props.account}</div>
 }
-function Workspace({initialTab='Overview',role:assigned='Owner',owner='local',initial,revision=-1,saveAction,account}:Props){
+function Workspace({billing,guide,compose,messaging,initialTab='Overview',role:assigned='Owner',owner='local',initial,revision=-1,saveAction,account}:Props){
  const [state,setState]=useState(()=>{
   if(initial)return {data:initial,revision,raw:null,blocked:false};
   try{
@@ -55,7 +57,7 @@ function Workspace({initialTab='Overview',role:assigned='Owner',owner='local',in
  const settings=role==='Owner'||role==='Manager';
  const [expanded,expand]=useState(false);
  const [tab,setTab]=useState<string>(initialTab);
- const [modal,display]=useState<Modal|null>(initial&&!initial.profile.name&&assigned==='Owner'?{kind:'setup'}:null);
+ const [modal,display]=useState<Modal|null>(initial&&!initial.profile.name&&assigned==='Owner'?{kind:'setup'}:compose&&assigned==='Owner'?{kind:'quick'}:null);
  const [query,search]=useState('');
  const [filter,choose]=useState('');
  const [tag,pick]=useState('');
@@ -63,7 +65,7 @@ function Workspace({initialTab='Overview',role:assigned='Owner',owner='local',in
  const [due,dueOnly]=useState(false);
  const [focus,select]=useState('');
  const [busy,wait]=useState(false);
- const watch=!!initial&&!modal&&!busy&&['Overview','Contacts','Inbox','Analytics'].includes(tab);
+ const watch=!!initial&&!modal&&!busy&&['Overview','Contacts','Inbox','Analytics','Admin'].includes(tab);
  useEffect(()=>{
   if(!watch)return;
   function refresh(){if(document.visibilityState==='visible')router.refresh()}
@@ -77,7 +79,7 @@ function Workspace({initialTab='Overview',role:assigned='Owner',owner='local',in
  useEffect(()=>{const timer=setTimeout(()=>notify(''),3500);return ()=>clearTimeout(timer)},[toast]);
  function go(name:string){fail('');expand(false);dueOnly(false);setTab(name);search('');choose('');pick('')}
  function close(){if(!busy){display(null);fail('')}}
- async function commit(next:Data,message:string,destination?:string){
+ async function commit(next:Data,message:string,destination?:string,afterSave?:()=>void){
   if(busy)return;
   fail('');wait(true);
   try{
@@ -85,7 +87,7 @@ function Workspace({initialTab='Overview',role:assigned='Owner',owner='local',in
    if(issue)throw Error(issue);
    if(state.blocked||!valid(next))throw Error('Storage is unavailable or damaged. Existing data has been left untouched.');
    const raw=JSON.stringify(next);
-   if(new Blob([raw]).size>700000)throw Error('Workspace storage is full. Export your contacts before clearing records.');
+   if(new Blob([raw]).size>WORKSPACE_BYTES)throw Error('Workspace storage is full. Export your contacts before clearing records.');
    if(saveAction){
      let saved=false;
      try{saved=await saveAction(next,state.revision)}catch{throw Error('Connection interrupted. Reload to verify whether the change was saved.')}
@@ -96,6 +98,8 @@ function Workspace({initialTab='Overview',role:assigned='Owner',owner='local',in
    }
    setState({data:next,revision:state.revision+1,raw,blocked:false});display(null);notify(message);
    if(destination)go(destination);
+   if(initial&&state.revision===-1)router.refresh();
+   afterSave?.();
   }catch(e){fail(e instanceof Error?e.message:'Could not save this change.')}finally{wait(false)}
  }
  function erase(){
@@ -140,6 +144,8 @@ function Workspace({initialTab='Overview',role:assigned='Owner',owner='local',in
   a.href=URL.createObjectURL(new Blob([csv(people)],{type:'text/csv;charset=utf-8;'}));a.download='linkdrop-contacts.csv';a.click();
   setTimeout(()=>URL.revokeObjectURL(a.href),1000);
  }
+ const canChoose=guide?.state==='connected'&&guide.enabled;
+ const step=guide&&role==='Owner'&&!first?nextStep(guide,data.rules,messaging):null;
  const isCRM=tab==='Contacts';
 
  const alert=error&&<p role="alert">{error}</p>;
@@ -155,26 +161,34 @@ function Workspace({initialTab='Overview',role:assigned='Owner',owner='local',in
  <main>
  <header><div><h1>{tab}</h1><p>{caption[tab]??(tab==='Inbox'?'Review comments and manage handoffs.':tab==='Templates'?'Start with a sequence or reuse a saved automation.':tab==='Overview'?'Track campaign activity and recent conversations.':isCRM?'Manage conversations, leads and follow-ups.':tab==='Automations'?'Create rules and test customer journeys.':'Manage your business profile and data.')}</p></div>
  {writable&&!caption[tab]&&tab!=='Settings'&&<button className="primary" onClick={isCRM?()=>person(blankPerson()):create}><Plus/>{isCRM?'Add contact':'New automation'}</button>}</header>
- {initial&&tab==='Overview'&&<><article><h2>Instagram activity</h2>
+ {billing&&role==='Owner'&&tab!=='Admin'&&(billing.eligible||billing.used>=billing.cap*.8||billing.expires&&Date.parse(billing.expires)-now<3*86400000||billing.paused)&&<div className="welcome">
+ <p>{billing.paused?'Workspace paused':billing.used>=billing.cap?'Match limit reached':billing.used>=billing.cap*.8?(billing.cap-billing.used)+' matches left':billing.eligible?'Ready to launch? Try Studio for 14 days. No card needed.':billing.kind+' access ends '+new Date(billing.expires!).toLocaleDateString()}</p>
+ <button onClick={()=>go('Admin')}>Plans & usage →</button></div>}
+ {initial&&tab==='Overview'&&<>
+ {step&&guide&&<article className="launchGuide">
+ <div><small>{step.done[3]?'Instagram automation':'Getting started'} {guide.username?' · @'+guide.username:''}</small>
+ <h2>{step.done[3]?'Your replies are enabled':guide.scheduled?'Your replies are scheduled':'Set up your first automation'}</h2>
+ <p>{step.description}</p></div>
+ {step.href?<Link className="primary" href={step.href}>{step.label} →</Link>:<button className="primary" onClick={create}>{step.label} →</button>}
+ {!step.done[3]&&<ol>{['Workspace','Instagram','Reply','Activate'].map((label,i)=><li key={label} className={step.done[i]?'complete':''}><span aria-label={step.done[i]?'Completed':'Step '+(i+1)}>{step.done[i]?'✓':i+1}</span>{label}</li>)}</ol>}
+ </article>}
+ <article><h2>Instagram activity</h2>
  <p>{live.comments} matched comments · {live.contacts} contacts · {live.accepted} DMs accepted by Meta</p>
  <small>Retained history · Refreshes every minute while visible</small>
- {role==='Owner'&&<p><Link href="/dashboard/instagram">Manage Instagram →</Link></p>}</article>
- {role==='Owner'&&!first&&<article className="quickSteps"><h2>Comment to DM</h2>
- <Link href="/dashboard/instagram">1　Connect Instagram</Link>
- <button onClick={create}>2　Set keywords and write a DM</button>
- <button onClick={()=>go('Automations')}>3　Choose a rule and go live</button></article>}
+ {guide?.username&&<p><Link href="/dashboard/instagram#execution-history">View delivery history →</Link></p>}
+</article>
  <article><h2>Recent Instagram comments</h2>
  {(data.threads||[]).flatMap(t=>t.messages.filter(m=>m.instagram).map(m=>({m,id:t.id}))).sort((a,b)=>b.m.time-a.m.time).slice(0,5).map(({m,id})=><button className="quickEvent" key={m.instagram?.comment} onClick={()=>{select(id);go('Inbox')}}><b>@{data.people.find(p=>p.id===id)?.handle}</b><span>{m.text}</span><small>{m.instagram?.status}</small></button>)}
  {!live.comments&&<p>Matching comments will appear here once replies are enabled.</p>}</article></>}
  {state.blocked&&<p role="alert">Browser storage unavailable. This preview is read-only.</p>}
  {!modal&&alert}
  {settings&&first&&tab==='Overview'&&<div className="welcome"><div><b>{data.sample?'Sample workspace':'Welcome to LinkDrop'}</b><p>{data.sample?'Explore Studio Olive or start with your own business.':'Name your workspace to get started.'}</p></div><button onClick={setup}>Set up workspace <ArrowRight/></button></div>}
- {tab==='Admin'&&<Admin data={data} owner={owner} local={!initial} role={role} preview={r=>{simulate(r);fail('')}} save={commit}/>}
+ {tab==='Admin'&&<Admin billing={billing} data={data} owner={owner} local={!initial} role={role} preview={r=>{simulate(r);fail('')}} save={commit}/>}
  {tab!=='Admin'&&role!=='Owner'&&<div className="accessLine"><ShieldCheck/>{role} access · {control(data).plan} plan { !initial&&<button onClick={()=>go('Admin')}>Change preview</button>}</div>}
  {tab==='Analytics'&&<Reports workspace={!!initial} data={data} now={now}/>}
- {tab==='Schedule'&&<fieldset disabled={!writable} style={{minWidth:0}}><Schedule {...tools}/></fieldset>}
+ {tab==='Schedule'&&<fieldset disabled={!writable} style={{minWidth:0}}>{messaging&&<p>For Instagram DMs, schedule and cancel follow-ups in the Inbox. This calendar tracks internal activity only.</p>}<Schedule {...tools}/></fieldset>}
  {tab==='Notifications'&&<Center {...tools}/>}
- {tab==='Inbox'&&<Inbox workspace={!!initial} data={data} save={commit} person={person} focus={focus}/>}
+ {tab==='Inbox'&&<Inbox writable={writable} messaging={messaging} workspace={!!initial} data={data} save={commit} person={person} focus={focus}/>}
  {tab==='Templates'&&<Library data={data} save={commit} edit={edit}/>}
  {!initial&&tab==='Overview'&&<Overview data={data} open={edit} go={go}/>}
  {(tab==='Automations'||isCRM)&&<article>
@@ -188,9 +202,9 @@ function Workspace({initialTab='Overview',role:assigned='Owner',owner='local',in
  <p>{people.length} {people.length===1?'contact':'contacts'} · {people.filter(p=>p.due&&p.due<=today).length} follow-ups due</p></>:<>
  {rules.map((r,i)=><div className="rule" key={r.id}>
  <button className="ruleName" onClick={()=>edit(r)}><span className={'avatar tone'+i%4}><Workflow/></span><span>{r.name}<small>{r.trigger} · {r.steps?.length||0} steps · {r.mode==='Any'?'Any text':r.keywords}</small></span></button>
- <span className={'badge '+r.status}>{initial&&r.status==='Active'?(r.mode==='Exact'&&!r.steps?.length&&!r.gate&&r.trigger.endsWith('comment')?'Ready':'Preview only'):r.status}</span>
+ <span className={'badge '+r.status}>{initial&&r.status==='Active'?(commentReady(r,messaging)?(canChoose?'Ready':'Saved'):'Preview only'):r.status}</span>
  <div className="actions" inert={!writable}>
- {initial&&role==='Owner'&&r.status==='Active'&&r.mode==='Exact'&&!r.steps?.length&&!r.gate&&r.trigger.endsWith('comment')&&<Link href={'/dashboard/instagram?rule='+encodeURIComponent(r.id)}>Choose post or reel →</Link>}
+ {initial&&role==='Owner'&&guide&&guide.state!=='unavailable'&&r.status==='Active'&&commentReady(r,messaging)&&<Link href={canChoose?'/dashboard/instagram?rule='+encodeURIComponent(r.id)+'#activate':'/dashboard/instagram'}>{canChoose?'Choose post or reel':guide.state==='disconnected'?'Connect Instagram':'Check connection'} →</Link>}
  {!initial&&r.status==='Active'&&<button onClick={()=>display({kind:'test',rule:r})}><FlaskConical/>Test</button>}
  <button aria-label={r.status==='Active'?'Pause '+r.name:'Activate '+r.name} onClick={()=>update({...r,status:r.status==='Active'?'Paused':'Active'})}>{r.status==='Active'?<Pause/>:<Play/>}</button>
  <button title="Save as template" aria-label={'Save template '+r.name} onClick={()=>commit({...data,library:[{...r,id:crypto.randomUUID(),status:'Draft'},...(data.library||[])]},'Saved to Templates')}><BookmarkPlus/></button>
@@ -211,7 +225,9 @@ function Workspace({initialTab='Overview',role:assigned='Owner',owner='local',in
  {alert}
  <fieldset disabled={busy||!writable}>
  {modal.kind==='import'&&<Importer data={data} save={commit}/>}
- {modal.kind==='quick'&&<QuickReply save={rule=>update(rule,'Saved. Choose a post or reel to start sending.')} advanced={()=>display({kind:'templates'})}/>}
+ {modal.kind==='quick'&&<QuickReply proceed={canChoose} save={rule=>commit({...data,rules:[rule,...data.rules]},canChoose?'Reply saved. Choose an upload to activate it.':'Reply saved. Sending stays off until you connect and confirm an upload.','Automations',()=>{
+  if(canChoose)router.push('/dashboard/instagram?rule='+encodeURIComponent(rule.id)+'#activate');
+ })} advanced={()=>display({kind:'templates'})}/>}
  {modal.kind==='setup'&&<Setup quick={!!initial&&first} profile={data.profile} first={first} finish={profile=>{
   if(initial&&first){void commit({...data,profile},'Workspace created','Overview');return}
   const rule=templates[['Book appointments','Collect leads','Share prices','Answer story replies'].indexOf(profile.goal)]||templates[0];

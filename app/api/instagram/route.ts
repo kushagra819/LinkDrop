@@ -1,7 +1,8 @@
 import {GraphFailure,admin,audience,grants,audienceRule,env,ready,signed,graph,match} from '@/lib/pilot';
+import {inbound,beginFlow} from '@/lib/messaging';
 import {decrypt} from '@/lib/crypto';
 import {captureComment} from '@/app/studio/instagramEvents';
-import {type Data,valid} from '@/app/studio/model';
+import {type Data,valid,WORKSPACE_BYTES} from '@/app/studio/model';
 
 export function GET(req:Request){
  const q=new URL(req.url).searchParams;
@@ -10,7 +11,18 @@ export function GET(req:Request){
 }
 export async function POST(req:Request){
  if(!ready())return new Response(null,{status:503});
- const bytes=Buffer.from(await req.arrayBuffer());
+ if(Number(req.headers.get('content-length'))>1048576)return new Response(null,{status:413});
+ const reader=req.body?.getReader();
+ const chunks:Uint8Array[]=[];
+ let size=0;
+ while(reader){
+  const part=await reader.read();
+  if(part.done)break;
+  size+=part.value.length;
+  if(size>1048576){await reader.cancel();return new Response(null,{status:413})}
+  chunks.push(part.value);
+ }
+ const bytes=Buffer.concat(chunks);
  if(!signed(bytes,req.headers.get('x-hub-signature-256')||'',env.META_APP_SECRET!))return new Response(null,{status:403});
 
  let payload;
@@ -18,10 +30,16 @@ export async function POST(req:Request){
  if(payload?.object!=='instagram'||!Array.isArray(payload.entry))return new Response(null,{status:400});
  const db=admin();
  for(const entry of payload.entry){
-  if(!/^\d+$/.test(entry?.id)||!Array.isArray(entry.changes))continue;
+  if(!/^\d+$/.test(entry?.id))continue;
   const {data:row,error}=await db.from('instagram_connections').select('*').eq('instagram_id',entry.id).maybeSingle();
   if(error)return new Response(null,{status:503});
   if(!row)continue;
+  if(env.INSTAGRAM_MESSAGING==='true'&&Array.isArray(entry.messaging)){
+   try{for(const event of entry.messaging)if(event)await inbound(row.owner_id,row.instagram_id,event)}
+   catch{return new Response(null,{status:503})}
+  }
+  if(!Array.isArray(entry.changes))continue;
+  if(row.delivery_paused)continue;
   const uploads=grants(row);
   if(!row.armed_at||!uploads.length&&Date.parse(row.armed_at)+3600000<=Date.now()){
    for(const change of entry.changes){
@@ -43,6 +61,7 @@ export async function POST(req:Request){
    const c=grant?{...row,...grant}:row;
    const id=change.value.id;
    let plan:ReturnType<typeof match>;
+   const durable=!!grant&&send&&env.INSTAGRAM_OUTBOX==='true';
    let claimed=false;
    let captured=false;
    const receipt=db.from('instagram_receipts');
@@ -56,11 +75,26 @@ export async function POST(req:Request){
     if(!rule)break;
     plan=match({...c,rule_id:open?c.rule_id:rule},entry.id,change.value,studio,revision,Date.now());
     if(!plan)break;
-    const next=captureComment(studio,c.instagram_id,change.value,rule,Date.now(),send?'Delivery unconfirmed':'Capture only');
-    if(next===studio||!valid(next)||Buffer.byteLength(JSON.stringify(next))>700000)break;
+    const next=captureComment(studio,c.instagram_id,change.value,rule,Date.now(),durable?'Queued':send?'Delivery unconfirmed':'Capture only');
+    if(next===studio)break;
+    if(!valid(next)||Buffer.byteLength(JSON.stringify(next))>WORKSPACE_BYTES){
+     if(durable)return new Response(null,{status:503});
+     break;
+    }
+    if(durable&&grant){
+     const saved=await db.rpc('queue_instagram_comment',{
+      p_owner:c.owner_id,p_account:c.instagram_id,p_version:row.message_version,p_stamp:row.armed_at,
+      p_revision:revision,p_studio:next,p_id:id,p_sender:change.value.from.id,p_media:grant.media_id,
+      p_start:grant.armed_at,p_rule:grant.rule_id,p_dm:plan.message,p_reply:plan.reply,p_cooldown:studio.rules.find((r:{id:string})=>r.id===rule)?.cooldown??null
+     });
+     if(saved.error?.code==='LD001'||(saved.error?.code==='23514'&&saved.error.message==='Workspace plan limit reached'))break;
+     if(saved.error||!['queued','duplicate','stopped','conflict'].includes(saved.data)||saved.data==='conflict'&&retry===3)return new Response(null,{status:503});
+     if(saved.data==='conflict')continue;
+     break;
+    }
     if(!claimed){
-     const claim=await receipt.insert({comment_id:id,owner_id:c.owner_id});
-     if(claim.error?.code==='23505')break;
+     const claim=await receipt.insert({comment_id:id,owner_id:c.owner_id,status:send?'Processing':'Capture only'});
+     if(claim.error?.code==='23505'||claim.error?.code==='LD001')break;
      if(claim.error)return new Response(null,{status:503});
      claimed=true;
     }
@@ -73,20 +107,25 @@ export async function POST(req:Request){
     continue;
    }
    const connection=db.from('instagram_connections');
-   const armed=await (open?connection.select('owner_id'):connection.update({armed_at:null}).select('owner_id'))
+   const armed=await (open?connection.select(env.INSTAGRAM_MESSAGING==='true'?'owner_id,messaging':'owner_id'):connection.update({armed_at:null}).select('owner_id'))
     .eq('owner_id',c.owner_id).eq('instagram_id',entry.id).eq('armed_at',row.armed_at)
     .gt('expires_at',new Date().toISOString()).gt('armed_at',new Date(uploads.length?0:Date.now()-3600000).toISOString()).maybeSingle();
-   if(!send||!armed.data){
+   if(!send||!armed.data||('messaging' in armed.data&&(armed.data.messaging as import('@/lib/dialogue').Sessions)?.[change.value.from.id]?.blocked)){
     await log(send?'Stopped before sending':'Capture only');
     if(open)continue;
     break;
    }
+   let flowFailed=false;
    let status='Delivery unconfirmed';
    try{
     const token=decrypt(c.ciphertext);
     const result=await graph(token,c.instagram_id+'/messages',{recipient:{comment_id:id},message:{text:plan.message}});
     if(!result.message_id)throw Error('Unconfirmed');
     status='Private reply accepted';
+    if(grant&&env.INSTAGRAM_MESSAGING==='true'){
+     try{await beginFlow(c.owner_id,c.instagram_id,change.value.from.id,grant)}
+     catch{flowFailed=true}
+    }
     if(plan.reply){
      status+=' · public reply unconfirmed';
      const reply=await graph(token,id+'/replies',{message:plan.reply});
@@ -100,6 +139,7 @@ export async function POST(req:Request){
     }
     else if(error instanceof Error&&error.name==='TimeoutError')status+=' · timeout';
    }
+   if(flowFailed)status+=' · flow could not start';
    await log(status);
    // Merge the result into the latest inbox without overwriting concurrent comments.
    if(status!=='Delivery unconfirmed')for(let retry=0;retry<4;retry++){

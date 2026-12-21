@@ -18,8 +18,9 @@
     "node": ">=22"
   },
   "scripts": {
+    "instagram:worker": "node instagram-worker.cjs",
     "verify": "npm test && npm run lint && npm run build && node pilot-smoke.cjs",
-    "test": "node --test demo.test.cjs isolation.test.cjs studio.test.cjs operations.test.cjs instagram.test.cjs platform.test.cjs",
+    "test": "node --test demo.test.cjs isolation.test.cjs studio.test.cjs operations.test.cjs instagram.test.cjs messaging.test.cjs platform.test.cjs",
     "dev": "next dev",
     "build": "next build --webpack",
     "start": "next start",

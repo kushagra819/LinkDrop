@@ -96,3 +96,28 @@
  .studio main>header .primary{width:100%}.studio .rule .actions{gap:0}
  .studio .desk{grid-template-columns:100%}
 }
+
+.studio .launchGuide{display:grid;grid-template-columns:1fr auto;align-items:center;gap:18px;padding:24px}
+.studio .launchGuide small{color:var(--accent);font-weight:600}
+.studio .launchGuide h2{margin:6px 0}
+.studio .launchGuide p{color:var(--muted);margin:0;overflow-wrap:anywhere}
+.studio .launchGuide ol{grid-column:1/-1;display:grid;grid-template-columns:repeat(4,1fr);gap:10px;list-style:none;margin:0;padding:0}
+.studio .launchGuide li{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted)}
+.studio .launchGuide li span{display:grid;place-items:center;border:1px solid currentColor;width:24px;height:24px;border-radius:50%}
+.studio .launchGuide .complete{color:var(--accent)}
+.studio .launchGuide .primary{display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
+@media(max-width:760px){.studio .launchGuide{grid-template-columns:1fr;padding:16px}.studio .launchGuide ol{grid-template-columns:1fr 1fr}}
+
+.studio .deliveryOptions,.studio .replyLibrary{border:1px solid var(--line);border-radius:12px;padding:14px;margin:10px 0;min-width:0}
+.studio .deliveryOptions summary,.studio .replyLibrary summary{cursor:pointer;font-weight:600;font-size:14px}
+.studio .deliveryOptions p,.studio .routing small{font-size:13px;color:var(--muted)}
+.studio .deliveryOptions[open] summary,.studio .replyLibrary[open] summary{margin-bottom:12px}
+.studio .routing{display:flex;gap:12px;align-items:center;padding:10px 16px;flex-wrap:wrap;border-top:1px solid var(--line)}
+.studio .routing label{display:flex;align-items:center;gap:8px;max-width:100%;font-size:13px}
+.studio .routing select{margin:0;min-width:0;padding:7px}
+.studio .routing button[aria-pressed=true]{background:var(--tint);color:var(--accent)}
+.studio .thread .replyLibrary{margin:10px 14px}
+.studio .replyLibrary .actions{justify-content:space-between;overflow-wrap:anywhere}
+.studio .replyLibrary form{padding:12px 0 0}
+.studio .replyLibrary form textarea{order:0}
+.studio .rail small{color:var(--muted)}

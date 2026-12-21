@@ -26,3 +26,11 @@
 .ops form button{display:inline-flex;margin:5px}
 .ops [role=alert]{color:#a82d46;padding:12px}
 @media(max-width:760px){.opsStats{grid-template-columns:1fr 1fr;gap:8px}.ops article{padding:14px}.opsStats svg{float:none}.opsStats b{font-size:21px}.ops nav button{padding:8px}.ops .opsRow div{width:100%}.ops header{margin:0}}
+
+.ops .payments{padding:20px 0;display:grid;gap:12px;border-bottom:1px solid var(--line);margin-bottom:18px}
+.ops .payments form{flex-wrap:wrap;display:flex;align-items:end;gap:12px}
+.ops .payments form :is(strong,p){width:100%}
+.ops .payments label{display:grid;gap:6px}
+.ops .payments select{padding:10px;border:1px solid #8886;border-radius:10px;background:inherit}
+.ops .payments button{justify-self:start}
+.ops .payments p{overflow-wrap:anywhere}

@@ -10,11 +10,18 @@ export const descriptions:Record<Role,string>={
  Viewer:'Read workspace data and download reports. No edits.'
 };
 export const plans={
- Free:{price:0,active:3,contacts:100,queue:10,seats:2},
- Studio:{price:999,active:15,contacts:500,queue:100,seats:5},
- Agency:{price:2999,active:60,contacts:2000,queue:500,seats:15}
+ Free:{price:0,matches:100,active:3,contacts:100,queue:10,seats:2},
+ Studio:{price:999,matches:2000,active:15,contacts:500,queue:100,seats:5},
+ Agency:{price:2999,matches:8000,active:60,contacts:2000,queue:500,seats:15}
 };
 export type Plan=keyof typeof plans;
+export const planNames=Object.keys(plans) as Plan[];
+export function bestPlan(matches:number,contacts:number,active:number,seats:number){
+ return planNames.find(name=>{
+  const p=plans[name];
+  return matches<=p.matches&&contacts<=p.contacts&&active<=p.active&&seats<=p.seats;
+ });
+}
 export type Control={plan:Plan;members:Member[]};
 export const metrics={active:'Active automations',contacts:'Contacts',queue:'Scheduled follow-ups',seats:'Team seats'};
 export const keys=Object.keys(metrics) as (keyof typeof metrics)[];
@@ -26,7 +33,7 @@ export function usage(data:Data){
 export function validControl(value?:Control){
  if(value===undefined)return true;
  return !!value&&typeof value.plan==='string'&&Object.hasOwn(plans,value.plan)&&Array.isArray(value.members)&&
- value.members.length<=plans[value.plan].seats&&value.members.every(m=>m&&typeof m.name==='string'&&m.name.trim()&&m.name.length<=80&&typeof m.id==='string'&&
+ value.members.length<plans.Agency.seats&&value.members.every(m=>m&&typeof m.name==='string'&&m.name.trim()&&m.name.length<=80&&typeof m.id==='string'&&
  /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(m.id)&&['Manager','Editor','Viewer'].includes(m.role))&&
  new Set(value.members.map(m=>m.id)).size===value.members.length;
 }

@@ -211,6 +211,32 @@ test('webhook handles multiple commenters, retries and private reply rejection i
  assert.deepEqual(calls.map(([path,id])=>id||path),['11','11/replies']);
  assert.equal(pilot.grants({...connection,armed_at:null}).length,0);
  assert.deepEqual(pilot.grants({...connection,rule_id:'uploads:v1:broken'}),[]);
+ const config=mocks['@/lib/pilot'];
+ config.env.INSTAGRAM_OUTBOX='true';
+ connection.message_version=0;
+ const queued=[];
+ let conflicts=1,unavailable=true;
+ config.admin=()=>({from,async rpc(name,args){
+  assert.equal(name,'queue_instagram_comment');
+  if(unavailable)return {error:{code:'offline'}};
+  if(conflicts-->0)return {data:'conflict'};
+  queued.push(args);
+  workspace.studio=args.p_studio;
+  workspace.revision++;
+  return {data:'queued'};
+ }});
+ calls.length=0;
+ changes.splice(0,changes.length,comment('12','789','LDTEST42','REELS','909'));
+ assert.equal((await post()).status,503);
+ unavailable=false;
+ assert.equal((await post()).status,200);
+ assert.equal((await post()).status,200);
+ assert.equal(queued.length,1);
+ assert.equal(queued[0].p_sender,'909');
+ assert.equal(queued[0].p_owner,'owner');
+ assert.equal(queued[0].p_id,'12');
+ assert.equal(calls.length,0);
+ assert.equal((await route.POST(new Request('https://example.invalid',{method:'POST',body:'x'.repeat(1048577)}))).status,413);
 
 });
 
@@ -222,4 +248,41 @@ test('Meta denial distinguishes role restrictions without storing private provid
  assert.doesNotMatch(denied.message,/PRIVATE/);
  assert.match(new GraphFailure(403,{code:200,message:'unknown'}).message,/Permission denied/);
  assert.equal(new GraphFailure(500,{code:200}).denied,false);
+});
+
+test('Scale campaign stores 8000 matches across 2000 contacts and deduplicates replay',async t=>{
+ const {captureComment,instagramReport}=load('app/studio/instagramEvents.ts');
+ let data=model.empty(model.sampleData(1).profile);
+ const event=n=>({id:String(10000000000000000n+BigInt(n)),from:{id:String(10000000000000000n+BigInt(n%2000)),username:'creator_'+(n%2000)},text:'GUIDE please 📚',media:{id:'18123456789012345'}});
+ const rule={...model.sampleData(1).rules.find(r=>r.id==='book'),id:'campaign-001',mode:'Exact',keywords:'GUIDE'};
+ const config={...data,sample:false,rules:[rule]};
+ const account={instagram_id:'12345678901234567',media_id:'18123456789012345',rule_id:load('lib/pilot.ts').audienceKey(rule,true),armed_at:new Date(0).toISOString(),expires_at:new Date(90000).toISOString()};
+ data=config;
+ for(let n=0;n<8000;n++){
+  const input=event(n);
+  input.text='GUIDE';
+  input.media.id=String(18123456789012345n+BigInt(Math.floor(n/2000)));
+  input.media.media_product_type='REELS';
+  const plan=match({...account,media_id:input.media.id},account.instagram_id,input,data,1,n+1);
+  assert.ok(plan?.message&&plan.reply);
+  data=captureComment(data,account.instagram_id,input,rule.id,n+1,'Queued');
+ }
+ assert.ok(!match(account,account.instagram_id,{...event(8000),text:'GUIDE',media:{id:account.media_id,media_product_type:'REELS'}},data,1,8001));
+
+ assert.equal(model.valid(data),true);
+ assert.equal(captureComment(data,'12345678901234567',event(0),'campaign-001',9001,'Queued'),data);
+ assert.deepEqual(instagramReport(data,0,9000,''),{comments:8000,contacts:2000,accepted:0,captured:0});
+ const raw=JSON.stringify(data);
+ t.diagnostic('Workspace bytes '+Buffer.byteLength(raw));
+ assert.ok(Buffer.byteLength(raw)>700000&&Buffer.byteLength(raw)<model.WORKSPACE_BYTES);
+ const db=await require('./platform-local.cjs')();t.after(()=>db.close());
+ await db.exec("reset role");
+ const id=(await db.query("select owner_id from workspaces where name='Kite Social'")).rows[0].owner_id;
+ await db.query("insert into instagram_receipts(comment_id,owner_id) select 'bulk'||n,$1 from generate_series(1,8000) n",[id]);
+ await assert.rejects(db.query("insert into instagram_receipts(comment_id,owner_id) values('overflow',$1)",[id]),{code:'LD001'});
+ await db.exec("set role authenticated; set test.uid='"+id+"'");
+ data.control={plan:'Agency',members:[]};
+ await db.query('update workspaces set studio=$1 where owner_id=$2',[JSON.stringify(data),id]);
+ const read=(await db.query('select studio from workspaces where owner_id=$1',[id])).rows[0].studio;
+ assert.equal(instagramReport(read,0,9000,'').comments,8000);
 });

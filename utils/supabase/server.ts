@@ -6,14 +6,16 @@ export function configured() {
   return Boolean(process.env.PILOT_SUPABASE_URL && process.env.PILOT_SUPABASE_ANON_KEY);
 }
 
-export async function createClient() {
+export async function createClient(defer?:(apply:()=>void)=>void) {
   const jar = await cookies();
   return createServerClient(process.env.PILOT_SUPABASE_URL!, process.env.PILOT_SUPABASE_ANON_KEY!, {
     cookieOptions: { httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production' },
     cookies: {
       getAll: () => jar.getAll(),
       setAll(values) {
-        for (const {name,value,options} of values) jar.set(name,value,options);
+        const apply=()=>{for (const {name,value,options} of values) jar.set(name,value,options)};
+        if(defer)defer(apply);
+        else apply();
       }
     }
   });

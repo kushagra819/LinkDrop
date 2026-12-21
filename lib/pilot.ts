@@ -1,8 +1,8 @@
 import 'server-only';
 import {createClient} from '@supabase/supabase-js';
 import check from '../preflight.cjs';
-import {createHash,createHmac,timingSafeEqual} from 'node:crypto';
-import {type Data,type Rule,evaluate,valid} from '../app/studio/model';
+import {createHash,createHmac,randomInt,timingSafeEqual} from 'node:crypto';
+import {type Data,type Rule,evaluate,valid,commentReady,inSchedule} from '../app/studio/model';
 
 export const env=process.env;
 export function ready(){
@@ -38,8 +38,11 @@ function permissionSummary(value:unknown){
 }
 export class GraphFailure extends Error {
  readonly denied:boolean;
+ readonly throttled:boolean;
+ readonly rejected:boolean;
+ readonly retrySeconds:number;
  readonly diagnostic:string;
- constructor(status:number,error?:{code?:unknown;error_subcode?:unknown;message?:unknown;error_user_msg?:unknown;error_user_title?:unknown;fbtrace_id?:unknown}){
+ constructor(status:number,error?:{code?:unknown;error_subcode?:unknown;message?:unknown;error_user_msg?:unknown;error_user_title?:unknown;fbtrace_id?:unknown},retryAfter?:string|null){
   const denied=status===403&&error?.code===200;
   const text=typeof error?.message==='string'?error.message:'';
   // Map provider wording to fixed labels. Never store original error text.
@@ -57,6 +60,10 @@ export class GraphFailure extends Error {
   const codes=[error?.code,error?.error_subcode].filter(n=>Number.isSafeInteger(n)).join('/');
   super('Meta HTTP '+status+(codes?' · code '+codes:'')+(reason?' · '+reason:''));
   this.denied=denied;
+  this.rejected=status>=400&&status<500&&status!==408;
+  this.throttled=status===429||(this.rejected&&[4,17,32,613,80004].includes(Number(error?.code)));
+  const seconds=Number(retryAfter);
+  this.retrySeconds=Number.isFinite(seconds)&&seconds>0?Math.ceil(seconds):60;
   const trace=typeof error?.fbtrace_id==='string'&&/^[A-Za-z0-9_-]{10,32}$/.test(error.fbtrace_id)?'Trace '+error.fbtrace_id:'';
   this.diagnostic=denied?[...new Set([text,error?.error_user_title,error?.error_user_msg].map(permissionSummary)),trace].filter(Boolean).join(' · '):'';
  }
@@ -66,7 +73,7 @@ export async function graph(token:string,path:string,body?:object){
  method:body?'POST':'GET',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
  body:body?JSON.stringify(body):undefined,cache:'no-store',redirect:'error',signal:AbortSignal.timeout(8000)});
  const payload=await res.json().catch(()=>null);
- if(!res.ok||payload?.error)throw new GraphFailure(res.status,payload?.error);
+ if(!res.ok||payload?.error)throw new GraphFailure(res.status,payload?.error,res.headers.get("retry-after"));
  if(!payload)throw Error('Invalid Meta response');
  return payload;
 }
@@ -128,8 +135,7 @@ export function audienceKey(rule:Rule,persistent=false){
 }
 export function audienceRule(data:Data,key:string){
  if(!valid(data)||data.sample)return;
- return data.rules.find(r=>r.mode==='Exact'&&r.keywords.trim()&&r.status==='Active'&&!r.gate&&!r.steps?.length&&
-  (r.trigger==='Reel comment'||r.trigger==='Post comment')&&audienceKey(r,continuous(key))===key);
+ return data.rules.find(r=>commentReady(r,env.INSTAGRAM_MESSAGING==='true')&&(continuous(key)||r.mode==='Exact')&&audienceKey(r,continuous(key))===key);
 }
 export function match(c:Connection,entry:string,event:Comment,studio:Data,revision:number,now:number){
  const open=audience(c.rule_id);
@@ -141,11 +147,14 @@ export function match(c:Connection,entry:string,event:Comment,studio:Data,revisi
  const kind=event.media.media_product_type;
  const trigger=kind==='REELS'?'Reel comment':kind==='FEED'?'Post comment':null;
  const r=open?audienceRule(studio,c.rule_id):studio.rules.find(x=>x.id===c.rule_id);
- if(!r||r.steps?.length||r.trigger!==trigger||r.status!=='Active'||r.gate||evaluate(r,event.text,false)!=='Sent')return;
- if(open&&studio.threads?.some(t=>t.id==='ig-'+entry+'-'+event.from.id&&
-  t.messages.some(m=>m.instagram?.rule===r.id&&(!m.instagram.media||m.instagram.media===event.media.id)&&m.time>=Date.parse(c.armed_at))))return;
+ if(!r||!inSchedule(r,now)||(!open&&r.steps?.length)||r.trigger!==trigger||r.status!=='Active'||r.gate||evaluate(r,event.text,false)!=='Sent')return;
+ const thread=studio.threads?.find(t=>t.id==='ig-'+entry+'-'+event.from.id);
+ if(thread?.manual||thread?.closed)return;
+ if(open&&thread?.messages.some(m=>m.instagram?.rule===r.id&&(!m.instagram.media||m.instagram.media===event.media.id)&&
+  m.time>=Date.parse(c.armed_at)&&(!r.cooldown||now-m.time<r.cooldown*60000)))return;
  const fill=(s:string)=>s.replaceAll('{{username}}',event.from.username||'there').trim();
  const message=[fill(r.message),r.url].filter(Boolean).join('\n');
  if(!message||message.length>1000)return;
- return {message,reply:fill(r.reply)};
+ const options=[...new Set([r.reply,...(r.variants||[])].map(fill).filter(Boolean))];
+ return {message,reply:options.length?options[randomInt(options.length)]:''};
 }

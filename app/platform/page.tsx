@@ -1,6 +1,7 @@
 'use client';
 import {useEffect,useState,useRef} from 'react';
 import {Activity,Building2,ReceiptText,ScrollText,RefreshCw,ShieldCheck} from 'lucide-react';
+import Payments from './Payments';
 import Link from 'next/link';
 import './platform.css';
 
@@ -43,7 +44,7 @@ export default function Platform(){
  const events=data?.events.filter(e=>match([who(e.customer),e.customer,e.actor,e.action,e.detail].join(' ')))||[];
  return <main className="ops"><div className="opsWrap">
  <header><strong><ShieldCheck/> LinkDrop <small>Super admin</small></strong><Link href="/studio">Open studio ↗</Link></header>
- <section><div><h1>Platform overview</h1><p>{data?.local?'Local preview · Sample customers · Resets on restart':'Workspace operations'} · Payments off</p></div>
+ <section><div><h1>Platform overview</h1><p>{data?.local?'Local preview · Sample customers · Resets on restart':'Workspace operations'} · Manual billing</p></div>
  <button disabled={busy} onClick={()=>run()}><RefreshCw size={15}/>{busy?'Checking…':'Refresh'}</button></section>
  {error&&<p role="alert">{error}</p>}
  {data&&<>
@@ -55,11 +56,12 @@ export default function Platform(){
  <p>{pending.op==='Draft'?'Create one estimate for this UTC month. No charge.':pending.op==='Pause'?'Block workspace saves. Existing data remains readable.':'Allow workspace saves again.'}</p>
  <input name="reason" placeholder="Reason for audit log" required minLength={3} maxLength={160}/><button disabled={busy}>Confirm {pending.op}</button><button type="button" disabled={busy} onClick={()=>choose(undefined)}>Cancel</button></form>}
  {tab==='Customers'&&<p>Pause restricts workspace edits. Search by name, ID, status or plan.</p>}
+ {tab==='Billing'&&<Payments who={who} reload={()=>void run()}/>}
  {tab==='Billing'&&<p>{data.period.slice(0,7)} · Monthly estimates in INR. Taxes and payments excluded.</p>}
  {(tab==='Billing'||tab==='Customers')&&(rows.length?rows.map(c=>{
  const draft=drafts.find(d=>d.customer===c.id);
  const op=tab==='Billing'?'Draft':c.paused?'Resume':'Pause';
- return <section className="opsRow" key={c.id}><div><b>{c.name}</b> <small>{c.plan}</small><p>{c.id}</p></div>
+ return <section className="opsRow" key={c.id}><div><b>{c.name}</b> <small>{c.plan==='Agency'?'Scale':c.plan}</small><p>{c.id}</p></div>
  {tab==='Customers'?<div><b>{c.paused?'Paused':'Active'}</b><p>{c.usage[0]} active rules · {c.usage[1]} contacts · {c.usage[2]} queued · {c.usage[3]} seats</p></div>:<b>{draft?draft.plan+' · '+money(draft.amount):c.plan==='Free'?'No fee':c.paused?'Paused':'Ready for draft'}</b>}
  <button disabled={busy||!!pending||op==='Draft'&&(!!draft||c.paused||c.plan==='Free')} onClick={()=>choose({c,op})}>{op==='Draft'&&draft?'Drafted':op}</button></section>
  }):<p>No customers found.</p>)}
@@ -68,7 +70,7 @@ export default function Platform(){
  {tab==='Health'&&<><p>Checks every 30 seconds while visible. Last success {new Date(data.checked).toLocaleString()}</p>
  <section className="opsRow"><b>Application and database</b><span>{error?'Refresh required':'Responding · '+ms+' ms round trip'}</span></section>
  <section className="opsRow"><b>Audit history</b><span>{data.events.length} recent records loaded</span></section>
- <section className="opsRow"><b>Payment provider</b><span>Disabled</span></section></>}
+ <section className="opsRow"><b>Payment verification</b><span>Manual</span></section></>}
  </article></>}
  </div></main>
 }

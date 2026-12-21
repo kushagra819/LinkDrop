@@ -1,19 +1,26 @@
 'use client';
+import {LiveComposer} from './LiveComposer';
 import {useState} from 'react';
 import {ArrowRight,Send,Star,Trash2,Inbox as Tray} from 'lucide-react';
-import {type Data,type Person,type Rule,type Action,interact,score,templates,starter,threadFor,stages,parts} from './model';
+import {type Data,type Person,type Rule,type Action,interact,routeThread,score,templates,starter,threadFor,stages,parts} from './model';
 import {stamp} from './Overview';
 
-type Save=(next:Data,message:string)=>Promise<void>;
-export function Inbox({data,save,person,focus,workspace}:{workspace?:boolean;data:Data;save:Save;person:(p:Person)=>void;focus:string}){
+type Save=(next:Data,message:string,destination?:string,afterSave?:()=>void)=>Promise<void>;
+export function Inbox({data,save,person,focus,workspace,messaging,writable=true}:{writable?:boolean;messaging?:boolean;workspace?:boolean;data:Data;save:Save;person:(p:Person)=>void;focus:string}){
  const [id,select]=useState(focus);
  const [filter,view]=useState('All');
+ const [agent,chooseAgent]=useState('all');
+ const [snippet,write]=useState({id:'',name:'',text:''});
+ const snippets=data.snippets||[];
+ const members=[{id:'owner',name:'Workspace owner'},...(data.control?.members||[]).filter(m=>m.role!=='Viewer')];
+ const assigned=(id?:string)=>members.some(m=>m.id===id)?id||'':'';
  const [search,find]=useState('');
  const [mode,setMode]=useState<'in'|'out'|'note'>(workspace?'note':'in');
  const [drafts,setDrafts]=useState<Record<string,string>>({});
  const [error,fail]=useState('');
  const rows=data.people.map(p=>({p,t:threadFor(data,p.id)})).filter(({p,t})=>
- (filter==='All'||(filter==='Unread'&&t.unread)||(filter==='Closed'&&t.closed)||(filter==='Open'&&!t.closed&&t.messages.length))&&
+ (agent==='all'||assigned(t.assignee)===agent)&&
+ (filter==='All'||(filter==='Human takeover'&&t.manual)||(filter==='Unread'&&t.unread)||(filter==='Closed'&&t.closed)||(filter==='Open'&&!t.closed&&t.messages.length))&&
  [p.name,p.handle,...t.messages.map(m=>m.text)].join(' ').toLowerCase().includes(search.toLowerCase())
  ).sort((a,b)=>(b.t.messages.at(-1)?.time||0)-(a.t.messages.at(-1)?.time||0));
  const current=rows.find(row=>row.p.id===id)||rows[0];
@@ -35,21 +42,43 @@ export function Inbox({data,save,person,focus,workspace}:{workspace?:boolean;dat
  const pending=t?.pending;
  return <article className="desk">
  <div className="rail"><input aria-label="Search inbox" placeholder="Find people or messages" value={search} onChange={e=>find(e.target.value)}/>
- <select aria-label="Conversation state" value={filter} onChange={e=>view(e.target.value)}>{['All','Open','Unread','Closed'].map(s=><option key={s}>{s}</option>)}</select>
+ <select aria-label="Conversation state" value={filter} onChange={e=>view(e.target.value)}>{['All','Open','Unread','Human takeover','Closed'].map(s=><option key={s}>{s}</option>)}</select>
+ <select aria-label="Filter by assignee" value={agent} onChange={e=>chooseAgent(e.target.value)}><option value="all">All teammates</option><option value="">Unassigned</option>{members.map(m=><option key={m.id} value={m.id}>{m.name}</option>)}</select>
+ <small>{rows.filter(row=>row.t.unread).length} unread · {rows.length} contacts</small>
  {rows.map(row=><button key={row.p.id} aria-pressed={row.p.id===p?.id} onClick={()=>{select(row.p.id);fail('');setMode(workspace?'note':'in')}}>
  <span className="avatar">{row.p.name[0]}</span><span><b>{row.t.unread?'● ':''}{row.p.name}</b><small>{row.t.messages.at(-1)?.text||'Start a conversation'}</small></span></button>)}</div>
  {p&&t?<section className="thread">
  <header><button onClick={()=>person(p)}>@{p.handle} <span className="badge">{p.stage}</span></button>
- <div className="actions"><button onClick={()=>act('read')}>{t.unread?'Mark read':'Mark unread'}</button>
+ <div className="actions" inert={!writable}><button onClick={()=>act('read')}>{t.unread?'Mark read':'Mark unread'}</button>
  <button onClick={()=>act('close')}>{t.closed?'Reopen':pending?'Close & stop':'Close'}</button></div></header>
- <div className="history" ref={node=>{if(node)node.scrollTop=node.scrollHeight}}>
+ <div className="routing">
+ <label>Assigned to<select disabled={!writable} value={assigned(t.assignee)} onChange={e=>{select(p.id);void save(routeThread(data,p.id,{assign:e.target.value},Date.now()),'Assignment updated')}}>
+ <option value="">Unassigned</option>{members.map(m=><option key={m.id} value={m.id}>{m.name}</option>)}</select></label>
+ <button disabled={!writable} aria-pressed={!!t.manual} onClick={()=>{select(p.id);void save(routeThread(data,p.id,{manual:!t.manual},Date.now()),t.manual?'Automation resumed':'Human takeover enabled')}}>{t.manual?'Resume automation':'Take over'}</button>
+ {t.manual&&<small>Automated replies are off for this contact. Review any follow-ups you scheduled separately.</small>}
+ </div>
+ <div className="history"  ref={node=>{if(node)node.scrollTop=node.scrollHeight}}>
  {!t.messages.length&&<p>No comments or notes yet.</p>}
  {t.messages.map((m,i)=><div key={i} className={'bubble '+m.side}><small>{m.instagram?'Instagram comment · '+m.instagram.status:m.side==='in'?'Customer':m.side==='note'?'Internal note':'Business'} · {stamp(m.time)}</small>{m.text}</div>)}</div>
  {pending&&<div className="waiting"><b>{pending.due?'Delay until '+stamp(pending.due):'Awaiting '+pending.steps[pending.index].kind.toLowerCase()+' reply'}</b>
  {pending.due&&<button onClick={()=>act('resume',true)}>Advance test clock <ArrowRight/></button>}
  <button onClick={()=>act('stop')}>Stop flow</button></div>}
  {error&&<p role="alert">{error}</p>}
- {!t.closed&&<form onSubmit={e=>{e.preventDefault();act(mode)}}>
+ {writable&&<details className="replyLibrary"><summary>Saved replies · {snippets.length}</summary>
+ <small>Shared with your workspace. Inserting a reply never sends it.</small>
+ {snippets.map(s=><div key={s.id} className="actions"><button onClick={()=>write(s)}>{s.name} · Edit</button>
+ <button onClick={()=>{if(confirm('Remove this saved reply?')){void save({...data,snippets:snippets.filter(x=>x.id!==s.id)},'Reply removed',undefined,()=>write({id:'',name:'',text:''}))}}}>Remove</button></div>)}
+ <form onSubmit={e=>{e.preventDefault();if(!snippet.name.trim()||!snippet.text.trim())return;
+ const item={id:snippet.id||crypto.randomUUID(),name:snippet.name.trim(),text:snippet.text.trim()};
+ void save({...data,snippets:[item,...snippets.filter(x=>x.id!==item.id)]},'Saved replies updated',undefined,()=>write({id:'',name:'',text:''}))}}>
+ <input required placeholder="Reply name" aria-label="Reply name" maxLength={60} value={snippet.name} onChange={e=>write({...snippet,name:e.target.value})}/>
+ <textarea required placeholder="Use {{username}} for the Instagram handle" aria-label="Saved reply text" maxLength={1000} value={snippet.text} onChange={e=>write({...snippet,text:e.target.value})}/>
+ {snippet.id&&<button type="button" onClick={()=>write({id:'',name:'',text:''})}>Cancel edit</button>}
+ <button className="primary" disabled={!snippet.id&&snippets.length>=50}>{snippet.id?'Update reply':'Save reply'}</button></form>
+ </details>}
+ {messaging&&!t.closed&&/^ig-\d+-\d+$/.test(p.id)&&<LiveComposer key={p.id} contact={p.id} snippets={snippets} handle={p.handle} version={t.messages.length}/>}
+ {!workspace&&mode==='out'&&snippets.length>0&&<select aria-label="Insert saved reply" value="" onChange={e=>{const s=snippets.find(x=>x.id===e.target.value);if(s)setDrafts({...drafts,[key]:s.text.replaceAll('{{username}}',()=>p.handle)})}}><option value="">Insert saved reply</option>{snippets.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select>}
+ {!t.closed&&writable&&<form onSubmit={e=>{e.preventDefault();act(mode)}}>
  {workspace?<small>Internal note · Only your team can see this</small>:<select aria-label="Message role" value={mode} onChange={e=>setMode(e.target.value as typeof mode)}>
  <option value="in">Simulate customer reply</option><option value="out">Reply as business{pending?' · stops flow':''}</option><option value="note">Internal note</option></select>}
  <textarea required maxLength={1000} aria-label="Message" placeholder={workspace?"Add a note for your team…":"Write a local message…"} value={text} onChange={e=>setDrafts({...drafts,[key]:e.target.value})}/>

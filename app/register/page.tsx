@@ -1,3 +1,5 @@
+import GoogleButton from '../_components/GoogleButton';
+import {googleOrigin} from '@/lib/google';
 import Link from 'next/link';
 import {redirect} from 'next/navigation';
 import {createClient} from '@supabase/supabase-js';
@@ -26,10 +28,12 @@ export default async function Register({searchParams}:{searchParams:Promise<{che
  return <main className="mx-auto max-w-md px-6 py-20">
   <LinkDropLogo/>
   <h1 className="my-6 text-3xl font-semibold">{query.check?'Check your email':'Create your account'}</h1>
+  {!query.check&&<p className="mb-6 leading-relaxed">Verify your email, name your workspace and connect Instagram through Meta. Use a new password for LinkDrop.</p>}
   {query.check?<p>For a new account, open the confirmation link in your email before signing in. If you already have an account, sign in or reset your password.</p>:<>
    {query.error&&<p role="alert" className="mb-4 rounded-lg border p-3">{query.error==='limit'
     ?'Too many attempts. Check your inbox and spam for the latest confirmation email before trying again. If you already confirmed, sign in below.'
     :'Registration unavailable. Check your details or try again later.'}</p>}
+   {googleOrigin()&&<GoogleButton/>}
    <form action={register} className="grid gap-5">
     <label>Email<input className="apple-input mt-2" name="email" type="email" autoComplete="email" required maxLength={254}/></label>
     <label>Password · 12–128 characters<input className="apple-input mt-2" name="password" type="password" autoComplete="new-password" required minLength={12} maxLength={128}/></label>

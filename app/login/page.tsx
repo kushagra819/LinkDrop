@@ -1,3 +1,6 @@
+import GoogleButton from '../_components/GoogleButton';
+import {googleOrigin} from '@/lib/google';
+import Submit from '../register/Submit';
 import Link from "next/link";
 import { login } from "./actions";
 import { LinkDropLogo } from '../_components/LinkDropLogo';
@@ -38,11 +41,12 @@ export default async function LoginPage({
           {(await searchParams)?.error && (
             <div className="mb-6 flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50/60 p-3.5 text-xs text-red-700 dark:border-red-900/40 dark:bg-red-950/20 dark:text-red-300">
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-              <span>Sign-in failed. Check your credentials and try again.</span>
+              <span role="alert">{(await searchParams).error==='google'?'Google sign-in was cancelled or expired. Try again or use email.':'Sign-in failed. Check your credentials and try again.'}</span>
             </div>
           )}
 
-          {configured() ? <form action={login} className="space-y-4">
+          {googleOrigin()&&<GoogleButton/>}
+   {configured() ? <form action={login} className="space-y-4">
 <label>Email<input type="email" name="email" required autoComplete="username" className="apple-input mt-2"/></label>
             <div>
               <label
@@ -61,12 +65,7 @@ export default async function LoginPage({
               />
             </div>
 
-            <button
-              type="submit"
-              className="inline-flex min-h-[44px] w-full items-center justify-center rounded-xl bg-[#5546d7] px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[#3c3c36] dark:bg-white dark:text-neutral-950 dark:hover:bg-neutral-200"
-            >
-              Sign in
-            </button>
+            <Submit login/>
           </form> : <a className="btn-primary w-full py-3" href="/studio">Open local workspace</a>}
 
           {configured() && <Link className="mt-4 block text-center text-sm underline" href="/register">Create an account</Link>}

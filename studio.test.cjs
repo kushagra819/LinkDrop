@@ -97,7 +97,7 @@ test('render the editor, inbox, template gallery and CRM pipeline with a persist
  const React=require('react');
  const {renderToStaticMarkup}=require('react-dom/server');
  const modules={'./model':api};
- for(const component of ['Overview','Flow','Forms','Desk']){
+ for(const component of ['Overview','Flow','DeliveryOptions','Forms','LiveComposer','Desk']){
   const source=fs.readFileSync('app/studio/'+component+'.tsx','utf8');
   const compiled=ts.transpileModule(source,{compilerOptions:{jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText;
   const result={};
@@ -147,11 +147,19 @@ test('workspace permissions, plan limits and safe downgrades',()=>{
 test('admin summary renders and quotas include the owner',()=>{
  const admin={};
  const out=ts.transpileModule(fs.readFileSync('app/studio/Admin.tsx','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020,jsx:ts.JsxEmit.ReactJSX}}).outputText;
- new Function('exports','require',out)(admin,p=>p==='./access'?authz:p.endsWith('.css')?{}:require(p));
+ new Function('exports','require',out)(admin,p=>p==='./model'?api:p==='./Billing'?{displayPlan:p=>p}:p==='./access'?authz:p.endsWith('.css')?{}:require(p));
  const data={rules:Array(4).fill({status:'Active'}),people:[],jobs:Array(11).fill({status:'Scheduled'}),control:{plan:'Free',members:[{},{}]}};
  const msg=authz.quotaError(data,'Free');
  for(const label of ['Active automations','Scheduled follow-ups','Team seats'])assert.ok(msg.includes(label));
  const html=require('react-dom/server').renderToStaticMarkup(require('react').createElement(admin.Admin,{data,role:'Owner',local:true,owner:'demo'}));
  assert.match(html,/View team/);
  assert.match(html,/Active automations/);
+});
+
+test('plan finder checks each limit and declines excess demand',()=>{
+ assert.equal(authz.bestPlan(100,100,3,2),'Free');
+ assert.equal(authz.bestPlan(101,1,1,1),'Studio');
+ assert.equal(authz.bestPlan(50,501,1,1),'Agency');
+ assert.equal(authz.bestPlan(50,1,16,1),'Agency');
+ assert.equal(authz.bestPlan(1,1,1,16),undefined);
 });

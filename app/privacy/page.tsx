@@ -23,7 +23,7 @@ export default function Page() {
         </section>
         <section>
           <h2 className="mb-2 text-xl font-semibold">Accounts and access</h2>
-          <p className="leading-7">We use email addresses and session cookies for sign-in and temporarily count login attempts using hashed email addresses. Workspace members can see shared records. Operators can review workspace names, usage, billing drafts and audit events. The standalone demo stores data in the browser. Signed-in workspaces use Supabase for authentication and storage. Netlify hosts the site and processes requests. Meta handles Instagram authentication and delivery.</p>
+          <p className="leading-7">We use email addresses and session cookies for sign-in and temporarily count login attempts using hashed email addresses. Workspace members can see shared records. Operators can review workspace names, usage, subscriptions, payment references, verification decisions, billing drafts and audit events. We use the connected Instagram ID to check trial eligibility. We retain payment and usage records separately from editable workspace content. Never submit payment passwords or PINs. The standalone demo stores data in the browser. Signed-in workspaces use Supabase for authentication and storage. Netlify hosts the site and processes requests. Meta handles Instagram authentication and delivery.</p>
         </section>
         <section>
           <h2 className="mb-2 text-xl font-semibold">Retention and requests</h2>

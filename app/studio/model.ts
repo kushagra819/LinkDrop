@@ -1,11 +1,11 @@
 export const stages=['New','Interested','Qualified','Customer','Closed'] as const;
 export const triggers=['Post comment','Reel comment','Direct message','Story reply'] as const;
 export type Person={id:string;name:string;handle:string;email:string;phone:string;stage:typeof stages[number];tags:string;notes:string;due:string;updated:number};
-export type Rule={steps?:Step[];id:string;name:string;trigger:typeof triggers[number];mode:'Contains'|'Exact'|'Any';keywords:string;exclude:string;reply:string;message:string;url:string;tag:string;gate:boolean;status:'Draft'|'Active'|'Paused'};
+export type Rule={broad?:boolean;variants?:string[];cooldown?:number;starts?:number;ends?:number;steps?:Step[];id:string;name:string;trigger:typeof triggers[number];mode:'Contains'|'Exact'|'Any';keywords:string;exclude:string;reply:string;message:string;url:string;tag:string;gate:boolean;status:'Draft'|'Active'|'Paused'};
 export type Run={time:number;rule:string;person:string;outcome:'Sent'|'Waiting'|'Skipped';clicked:boolean};
 export type Profile={name:string;industry:string;goal:string;handle:string};
 export type Job={id:string;contact:string;at:number;body:string;status:"Scheduled"|"Completed"|"Cancelled";finished?:number};
-export type Data={control?:import("./access").Control;jobs?:Job[];seen?:string[];profile:Profile;people:Person[];rules:Rule[];runs:Run[];sample:boolean;threads?:Thread[];library?:Rule[]};
+export type Data={snippets?:{id:string;name:string;text:string}[];control?:import("./access").Control;jobs?:Job[];seen?:string[];profile:Profile;people:Person[];rules:Rule[];runs:Run[];sample:boolean;threads?:Thread[];library?:Rule[]};
 export const templates:Rule[]=[
  {id:'book',name:'Appointment requests',trigger:'Reel comment',mode:'Contains',keywords:'book, appointment',exclude:'cancel',reply:'Check your inbox for availability!',message:'Hi {{username}}, here’s our calendar. Pick a time that works for you.',url:'https://example.com/book',tag:'Booking',gate:false,status:'Active'},
  {id:'guide',name:'Free starter guide',trigger:'Post comment',mode:'Exact',keywords:'guide',exclude:'',reply:'Just sent you a message.',message:'Thanks for following, {{username}}! Here’s your guide.',url:'https://example.com/guide',tag:'Guide',gate:true,status:'Active'},
@@ -33,6 +33,22 @@ export function sampleData(now:number):Data{
 }
 export function parts(s:string){return [...new Set(s.split(',').map(x=>x.trim()).filter(Boolean))]}
 export function normalize(s:string){return s.trim().replace(/^@/,'').toLowerCase()}
+export function ruleError(r:Rule){
+ if(r.broad!==undefined&&typeof r.broad!=='boolean')return 'Invalid match option.';
+ if(r.cooldown!==undefined&&(!Number.isSafeInteger(r.cooldown)||r.cooldown<1||r.cooldown>43200))return 'Choose a cooldown of 1 to 43,200 minutes.';
+ if([r.starts,r.ends].some(n=>n!==undefined&&(!Number.isSafeInteger(n)||n<=0||n>8640000000000000)))return 'Check the activation dates.';
+ if(r.starts&&r.ends&&r.ends<=r.starts)return 'End time must follow start time.';
+ if(r.variants!==undefined&&(!Array.isArray(r.variants)||r.variants.length>4||r.variants.some(v=>typeof v!=='string'||!v.trim()||v.length>180)))return 'Use up to four additional replies of 1–180 characters.';
+ if(r.variants?.length&&!r.reply.trim())return 'Enter a primary public reply before adding variations.';
+ return '';
+}
+export function commentReady(r:Rule,messaging=false){
+ return r.status==='Active'&&!r.gate&&r.trigger.endsWith('comment')&&(!r.steps?.length||messaging)&&
+  (r.mode==='Exact'||r.broad===true)&&(r.mode==='Any'||parts(r.keywords).length>0)&&!ruleError(r);
+}
+export function inSchedule(r:Rule,now:number){
+ return (!r.starts||r.starts<=now)&&(!r.ends||now<r.ends);
+}
 export function evaluate(rule:Rule,input:string,following:boolean):Run['outcome']{
  const text=input.trim().toLowerCase();
  if(!text||parts(rule.exclude.toLowerCase()).some(x=>text.includes(x)))return 'Skipped';
@@ -43,7 +59,10 @@ export function record(data:Data,rule:Rule,username:string,input:string,followin
  if(rule.status!=='Active')throw Error('Activate the automation before recording a test.');
  const handle=normalize(username);
  if(!/^[a-z0-9._]{1,30}$/.test(handle)||!input.trim())throw Error('Enter a username and message.');
- const outcome=evaluate(rule,input,following);
+ const previous=data.people.find(p=>normalize(p.handle)===handle);
+ const existing=previous&&threadFor(data,previous.id);
+ const recent=rule.cooldown&&previous&&data.runs.some(run=>run.rule===rule.id&&run.person===previous.id&&run.outcome==='Sent'&&time-run.time<rule.cooldown!*60000);
+ const outcome=existing?.manual||recent||!inSchedule(rule,time)?'Skipped':evaluate(rule,input,following);
  const old=data.people.find(p=>normalize(p.handle)===handle);
  const person={...(old||{...blankPerson(),id,handle,name:handle}),updated:time};
  if(outcome!=='Skipped')person.tags=parts(person.tags+','+rule.tag).join(', ');
@@ -56,7 +75,10 @@ export function record(data:Data,rule:Rule,username:string,input:string,followin
  const thread={...prev,closed:false,unread:true};
  const fill=(v:string)=>v.replaceAll('{{username}}',person.handle);
  thread.messages=[...prev.messages,{side:'in' as const,text:input,time}];
- if(rule.reply&&rule.trigger.endsWith('comment'))append(thread,'Public reply · '+fill(rule.reply),time);
+ if(rule.reply&&rule.trigger.endsWith('comment')){
+  const options=[rule.reply,...(rule.variants||[])];
+  append(thread,'Public reply · '+fill(options[Math.floor(Math.random()*options.length)]),time);
+ }
  if(outcome==='Waiting')append(thread,'Follow requested · run another verified test to continue.',time);
  else {
   append(thread,[fill(rule.message),rule.url].filter(Boolean).join('\n'),time);
@@ -76,10 +98,11 @@ export function urlOK(s:string){
 export function valid(data:Data){
  try{
  const strings=(entry:object,keys:string[])=>keys.every(key=>typeof entry[key as keyof typeof entry]==='string');
+ if(data.snippets!==undefined&&(!Array.isArray(data.snippets)||data.snippets.length>50||new Set(data.snippets.map(s=>s.id)).size!==data.snippets.length||data.snippets.some(s=>typeof s.id!=='string'||!s.id||typeof s.name!=='string'||!s.name.trim()||s.name.length>60||typeof s.text!=='string'||!s.text.trim()||s.text.length>1000)))return false;
  if(data.seen!==undefined&&(!Array.isArray(data.seen)||data.seen.some(id=>typeof id!=='string')))return false;
  if(data.jobs!==undefined&&(!Array.isArray(data.jobs)||new Set(data.jobs.map(j=>j.id)).size!==data.jobs.length||!data.jobs.every(j=>typeof j.id==='string'&&j.id&&data.people.some(p=>p.id===j.contact)&&Number.isSafeInteger(j.at)&&j.at>0&&j.at<8640000000000000&&typeof j.body==='string'&&j.body.trim()&&j.body.length<=1000&&['Scheduled','Completed','Cancelled'].includes(j.status)&&(j.finished===undefined||Number.isSafeInteger(j.finished)))))return false;
  return typeof data.sample==='boolean'&&strings(data.profile,['name','industry','goal','handle'])&&
- validThreads(data)&&Array.isArray(data.rules)&&Array.isArray(data.library??[])&&[...data.rules,...(data.library||[])].every(r=>!flowError(r.steps??[])&&strings(r,['id','name','keywords','exclude','reply','message','url','tag'])&&urlOK(r.url)&&triggers.includes(r.trigger)&&['Contains','Exact','Any'].includes(r.mode)&&['Draft','Active','Paused'].includes(r.status)&&typeof r.gate==='boolean')&&
+ validThreads(data)&&Array.isArray(data.rules)&&Array.isArray(data.library??[])&&[...data.rules,...(data.library||[])].every(r=>!ruleError(r)&&!flowError(r.steps??[])&&strings(r,['id','name','keywords','exclude','reply','message','url','tag'])&&urlOK(r.url)&&triggers.includes(r.trigger)&&['Contains','Exact','Any'].includes(r.mode)&&['Draft','Active','Paused'].includes(r.status)&&typeof r.gate==='boolean')&&
  Array.isArray(data.people)&&data.people.every(p=>strings(p,['id','name','handle','phone','email','tags','notes','due'])&&stages.includes(p.stage)&&Number.isFinite(p.updated))&&
  Array.isArray(data.runs)&&data.runs.every(r=>strings(r,['person','rule'])&&Number.isFinite(r.time)&&['Sent','Waiting','Skipped'].includes(r.outcome)&&typeof r.clicked==='boolean');
  }catch{return false}
@@ -88,7 +111,7 @@ export function valid(data:Data){
 export const kinds=['Message','Ask','Email','Phone','Branch','Tag','Stage','Delay','Handoff'] as const;
 export type Step={id:string;kind:typeof kinds[number];value:string;otherwise?:string};
 type Pending={rule:string;steps:Step[];index:number;answer:string;due?:number};
-export type Thread={id:string;unread:boolean;closed:boolean;pending?:Pending;messages:{side:'in'|'out'|'note';text:string;time:number;instagram?:{media?:string;comment:string;rule:string;status:string}}[]};
+export type Thread={assignee?:string;manual?:boolean;handoffAt?:number;id:string;unread:boolean;closed:boolean;pending?:Pending;messages:{side:'in'|'out'|'note';text:string;time:number;instagram?:{media?:string;comment:string;rule:string;status:string}}[]};
 
 export function flowError(steps:Step[]){
  if(!Array.isArray(steps)||steps.length>30)return 'Use at most 30 steps.';
@@ -109,9 +132,13 @@ export function flowError(steps:Step[]){
  }
  return '';
 }
+// Compact UTF-8 payload. Leave headroom for JSONB spacing and action framing.
+export const WORKSPACE_BYTES=4_000_000;
 function validThreads(d:Data){
- return Array.isArray(d.threads??[])&&(d.threads||[]).every(t=>d.people.some(p=>p.id===t.id)&&
- typeof t.closed==='boolean'&&typeof t.unread==='boolean'&&Array.isArray(t.messages)&&
+ const contacts=new Set(d.people.map(p=>p.id));
+ return Array.isArray(d.threads??[])&&(d.threads||[]).every(t=>contacts.has(t.id)&&
+ (t.manual===undefined||typeof t.manual==='boolean')&&(t.assignee===undefined||typeof t.assignee==='string'&&t.assignee.length<=64)&&
+ (t.handoffAt===undefined||Number.isSafeInteger(t.handoffAt))&&typeof t.closed==='boolean'&&typeof t.unread==='boolean'&&Array.isArray(t.messages)&&
  t.messages.every(m=>['in','out','note'].includes(m.side)&&typeof m.text==='string'&&Number.isFinite(m.time)&&
  (m.instagram===undefined||!!m.instagram&&m.side==='in'&&(m.instagram.media===undefined||typeof m.instagram.media==='string')&&typeof m.instagram.status==='string'&&typeof m.instagram.rule==='string'&&typeof m.instagram.comment==='string'))&&
  (!t.pending||(!flowError(t.pending.steps)&&Number.isInteger(t.pending.index)&&t.pending.index>=0&&t.pending.index<t.pending.steps.length&&
@@ -126,7 +153,7 @@ function append(t:Thread,text:string,time:number,side:'in'|'out'|'note'='out'){
 function put(data:Data,t:Thread,p:Person):Data{
  return {...data,people:data.people.map(x=>x.id===p.id?p:x),threads:[t,...(data.threads||[]).filter(x=>x.id!==p.id)]};
 }
-function advance(t:Thread,p:Person,time:number){
+export function advance(t:Thread,p:Person,time:number){
  const run=t.pending;
  if(!run)return;
  const steps=run.steps;
@@ -149,6 +176,23 @@ function advance(t:Thread,p:Person,time:number){
   run.index++;
  }
  delete t.pending;
+}
+export function routeThread(data:Data,id:string,action:{assign:string}|{manual:boolean},time:number):Data{
+ if(!data.people.some(p=>p.id===id))throw Error('Unknown contact');
+ const t=structuredClone(threadFor(data,id));
+ let note='';
+ if('assign' in action){
+  const name=action.assign==='owner'?'Workspace owner':data.control?.members.find(m=>m.id===action.assign&&m.role!=='Viewer')?.name;
+  if(action.assign&&!name)throw Error('Choose a current editor, manager or owner.');
+  t.assignee=action.assign;
+  note=name?'Assigned to '+name:'Assignment removed';
+ }else{
+  t.manual=action.manual;
+  if(t.manual){delete t.pending;t.handoffAt=time}
+  note=t.manual?'Human takeover · automated replies stopped':'Automation resumed for new comments';
+ }
+ append(t,note,time,'note');
+ return {...data,threads:[t,...(data.threads||[]).filter(x=>x.id!==id)]};
 }
 export type Action='in'|'out'|'note'|'read'|'close'|'stop'|'resume';
 export function interact(data:Data,id:string,action:Action,text:string,time:number):Data{

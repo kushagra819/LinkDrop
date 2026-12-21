@@ -256,3 +256,12 @@
     text-wrap: balance;
   }
 }
+
+button:enabled, a[href] { cursor:pointer }
+button:disabled { cursor:not-allowed }
+button[aria-busy="true"] { cursor:progress; opacity:.7 }
+:is(button:enabled,a[href]):active { filter:brightness(.88) }
+:is(button,a[href]):focus-visible { outline:3px solid #8274f5; outline-offset:3px }
+@media (prefers-reduced-motion:no-preference) {
+ :is(button:enabled,a.btn-primary,a[role="button"]):active { translate:0 1px; scale:.98 }
+}
